@@ -51,8 +51,20 @@ jobs:
       - name: Install NPM Dependencies
         run: npm ci
 
+      - name: Cache Playwright Browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Install Playwright Chromium (for Deal Screenshot Cards)
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright System Dependencies (Cache Hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
 
       - name: Ensure Data Directory Exists
         run: mkdir -p data
@@ -111,6 +123,8 @@ jobs:
           ARGS="--schedule"
           if [ -n "${{ inputs.limit }}" ]; then
             ARGS="$ARGS --limit ${{ inputs.limit }}"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            ARGS="$ARGS --limit 4"
           else
             ARGS="$ARGS --limit 1"
           fi

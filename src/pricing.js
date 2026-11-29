@@ -364,7 +364,7 @@ function getPriceStats(asin, days = null, dbInstance = null) {
  * fair_price = p30 (90-day window)
  * typical_price = median (90-day window)
  * historical_discount_pct = round((typical_price - price) / typical_price * 100)
- * is_real_deal = price <= fair_price AND price < typical_price * 0.95 AND days_observed >= 7 AND count >= 5
+ * is_real_deal = price <= fair_price AND price < typical_price * 0.95 AND days_observed >= 4 AND count >= 5
  * confidence: 'high' if days_observed>=30 & count>=20, 'medium' if >=7/5, 'low' otherwise
  * all_time_low = price <= min (all time)
  */
@@ -395,7 +395,7 @@ function classifyDeal({ price, oldPriceNum = null, stats90, statsAllTime }) {
   let confidence = 'low';
   if (stats90.days_observed >= 30 && stats90.count >= 20) {
     confidence = 'high';
-  } else if (stats90.days_observed >= 7 && stats90.count >= 5) {
+  } else if (stats90.days_observed >= 4 && stats90.count >= 5) {
     confidence = 'medium';
   } else {
     confidence = 'low';
@@ -426,7 +426,7 @@ function classifyDeal({ price, oldPriceNum = null, stats90, statsAllTime }) {
   const isRealDeal = Boolean(
     price <= fairPrice &&
     price < (typicalPrice * 0.95) &&
-    stats90.days_observed >= 7 &&
+    stats90.days_observed >= 4 &&
     stats90.count >= 5
   );
 

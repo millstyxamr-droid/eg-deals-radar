@@ -31,25 +31,20 @@ async function closeBrowser() {
 }
 
 /**
- * Generate a desktop Amazon screenshot card for a product
- * @param {Object} product
- * @param {string} outputPath
- * @returns {Promise<string>}
+ * Detect whether a product belongs to Jumia Egypt
  */
-async function generateDealCardImage(product, outputPath = null) {
-  const browser = await getBrowser();
-  const page = await browser.newPage({
-    viewport: { width: 1100, height: 480 },
-    deviceScaleFactor: 2 // High DPI crisp screenshot
-  });
+function isJumiaProduct(product = {}) {
+  const src = String(product.source || product.store || '').toLowerCase();
+  if (src === 'jumia') return true;
+  if (product.asin && String(product.asin).startsWith('jumia:')) return true;
+  const url = String(product.product_url || product.productUrl || '').toLowerCase();
+  return url.includes('jumia.com');
+}
 
-  const outDir = path.join(__dirname, '..', 'assets', 'screenshots');
-  if (!fs.existsSync(outDir)) {
-    fs.mkdirSync(outDir, { recursive: true });
-  }
-
-  const finalPath = outputPath || path.join(outDir, `${product.asin || 'deal'}.png`);
-
+/**
+ * Build HTML template for Amazon or Jumia screenshot card
+ */
+function buildCardHtml(product) {
   const title = (product.title || '').trim();
   const price = product.current_price !== undefined ? product.current_price : product.price;
   const priceNum = Number(price) || 0;
@@ -59,14 +54,255 @@ async function generateDealCardImage(product, outputPath = null) {
   const oldPriceNum = Number(oldPrice) || 0;
   const oldPriceStr = oldPriceNum > priceNum ? oldPriceNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
 
-  const discountPct = oldPriceNum > priceNum 
-    ? Math.round(((oldPriceNum - priceNum) / oldPriceNum) * 100) 
-    : (product.advertised_discount_pct || product.historical_discount_pct || 0);
+  const discountPct = oldPriceNum > priceNum
+    ? Math.round(((oldPriceNum - priceNum) / oldPriceNum) * 100)
+    : (product.advertised_discount_pct || product.historical_discount_pct || product.discountPct || 0);
 
-  const imgSrc = product.image_url || product.imgSrc || 'https://m.media-amazon.com/images/G/42/AmazonTez/homepage.jpg';
+  const isJumia = isJumiaProduct(product);
+  const imgSrc = product.image_url || product.imgSrc || (isJumia
+    ? 'https://eg.jumia.is/cms/external/pet/jumia_logo.png'
+    : 'https://m.media-amazon.com/images/G/42/AmazonTez/homepage.jpg');
   const unitPriceStr = (product.unit_price && product.unit_price_unit) ? `${product.unit_price} ${product.unit_price_unit}` : null;
 
-  const html = `<!DOCTYPE html>
+  if (isJumia) {
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+    body { background: #f5f5f5; padding: 20px; display: flex; align-items: center; justify-content: center; height: 100vh; }
+    .jumia-desktop-card {
+      display: flex;
+      flex-direction: row;
+      background: #ffffff;
+      border: 2px solid #f68b1e;
+      border-top: 8px solid #f68b1e;
+      border-radius: 10px;
+      padding: 24px;
+      width: 1060px;
+      height: 440px;
+      box-shadow: 0 6px 24px rgba(246,139,30,0.16);
+      gap: 28px;
+      position: relative;
+    }
+    .gallery-col {
+      width: 310px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      position: relative;
+    }
+    .main-img {
+      max-width: 290px;
+      max-height: 360px;
+      object-fit: contain;
+    }
+    .jumia-store-pill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      background: #f68b1e;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      letter-spacing: 0.6px;
+    }
+    .details-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .brand-tag {
+      color: #f68b1e;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+      letter-spacing: 0.4px;
+    }
+    .prod-title {
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.35;
+      color: #313133;
+      margin-bottom: 10px;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .rating-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .stars { color: #f68b1e; font-size: 15px; letter-spacing: 1px; }
+    .rating-count { color: #75757a; font-size: 13px; }
+    .price-box-red {
+      border: 2.5px solid #d32f2f;
+      border-radius: 8px;
+      padding: 12px 16px;
+      background: #fff7f5;
+      display: inline-block;
+      margin-bottom: 12px;
+    }
+    .deal-badge {
+      background: #d32f2f;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 4px;
+      display: inline-block;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+    }
+    .price-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .discount-pct {
+      color: #d32f2f;
+      background: #ffe0db;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 24px;
+      font-weight: 700;
+    }
+    .current-price {
+      font-size: 32px;
+      font-weight: 800;
+      color: #282828;
+    }
+    .currency-sym {
+      font-size: 16px;
+      font-weight: 600;
+      margin-right: 3px;
+    }
+    .old-price-row {
+      color: #75757a;
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    .old-price-num { text-decoration: line-through; }
+    .unit-price { color: #565959; font-size: 13px; margin-top: 4px; }
+    .express-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: #313133;
+      font-weight: 600;
+    }
+    .express-badge {
+      background: #f68b1e;
+      color: #ffffff;
+      font-weight: 900;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+    }
+    .buybox-col {
+      width: 255px;
+      border: 1px solid #ededed;
+      border-radius: 8px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: #fffaf5;
+    }
+    .buybox-price { font-size: 22px; font-weight: 800; color: #282828; margin-bottom: 4px; }
+    .buybox-delivery { font-size: 13px; color: #313133; line-height: 1.4; margin-bottom: 10px; }
+    .stock-green { color: #2e7d32; font-weight: 700; font-size: 15px; margin-bottom: 14px; }
+    .btn-jumia-buy {
+      background: #f68b1e;
+      border: 1px solid #e07b15;
+      border-radius: 6px;
+      padding: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+      text-align: center;
+      margin-bottom: 12px;
+      box-shadow: 0 3px 8px rgba(246,139,30,0.35);
+      text-transform: uppercase;
+    }
+    .seller-box-red {
+      border: 2px solid #d32f2f;
+      border-radius: 6px;
+      padding: 8px 10px;
+      background: #fff7f5;
+      font-size: 12px;
+      color: #4a4a4a;
+      line-height: 1.5;
+    }
+    .seller-badge-title {
+      color: #d32f2f;
+      font-weight: 800;
+      font-size: 11px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .seller-row { display: flex; justify-content: space-between; }
+    .seller-val { color: #282828; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="jumia-desktop-card">
+    <div class="gallery-col">
+      <div class="jumia-store-pill">JUMIA EGYPT</div>
+      <img src="${imgSrc}" class="main-img" alt="Product" />
+    </div>
+    <div class="details-col">
+      <div class="brand-tag">JUMIA OFFICIAL &amp; FLASH DEALS</div>
+      <div class="prod-title">${title}</div>
+      <div class="rating-row">
+        <span class="stars">★★★★☆</span>
+        <span class="rating-count">Jumia Egypt Verified</span>
+      </div>
+      <div class="price-box-red">
+        ${discountPct > 0 ? `<div class="deal-badge">JUMIA DEAL • -${discountPct}%</div>` : '<div class="deal-badge">JUMIA DEAL</div>'}
+        <div class="price-row">
+          ${discountPct > 0 ? `<span class="discount-pct">-${discountPct}%</span>` : ''}
+          <span class="current-price"><span class="currency-sym">EGP</span>${priceStr}</span>
+        </div>
+        ${oldPriceStr ? `<div class="old-price-row">Before: <span class="old-price-num">EGP ${oldPriceStr}</span></div>` : ''}
+        ${unitPriceStr ? `<div class="unit-price">Unit price: ${unitPriceStr}</div>` : ''}
+      </div>
+      <div class="express-row">
+        <span class="express-badge">JUMIA EXPRESS</span>
+        <span>Fast Delivery across Egypt</span>
+      </div>
+    </div>
+    <div class="buybox-col">
+      <div>
+        <div class="buybox-price">EGP ${priceStr}</div>
+        <div class="buybox-delivery">Fast shipping via <b>Jumia Egypt</b></div>
+        <div class="stock-green">In Stock</div>
+        <div class="btn-jumia-buy">ADD TO CART</div>
+      </div>
+      <div class="seller-box-red">
+        <div class="seller-badge-title">✓ شارة الشراء المضمون</div>
+        <div class="seller-row"><span>Store:</span> <span class="seller-val">Jumia.com.eg</span></div>
+        <div class="seller-row"><span>Fulfilled by:</span> <span class="seller-val">Jumia Express</span></div>
+        <div class="seller-row"><span>Returns:</span> <span class="seller-val">14-Day Free</span></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+  }
+
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -303,9 +539,32 @@ async function generateDealCardImage(product, outputPath = null) {
   </div>
 </body>
 </html>`;
+}
+
+/**
+ * Generate a desktop Amazon or Jumia screenshot card for a product
+ * @param {Object} product
+ * @param {string} outputPath
+ * @returns {Promise<string>}
+ */
+async function generateDealCardImage(product, outputPath = null) {
+  const browser = await getBrowser();
+  const page = await browser.newPage({
+    viewport: { width: 1100, height: 480 },
+    deviceScaleFactor: 2 // High DPI crisp screenshot
+  });
+
+  const outDir = path.join(__dirname, '..', 'assets', 'screenshots');
+  if (!fs.existsSync(outDir)) {
+    fs.mkdirSync(outDir, { recursive: true });
+  }
+
+  const safeId = String(product.asin || 'deal').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const finalPath = outputPath || path.join(outDir, `${safeId}.png`);
+  const html = buildCardHtml(product);
 
   await page.setContent(html, { waitUntil: 'load' });
-  const cardElement = await page.$('.amazon-desktop-card');
+  const cardElement = await page.$('.jumia-desktop-card, .amazon-desktop-card');
   if (cardElement) {
     await cardElement.screenshot({ path: finalPath });
   } else {
@@ -318,5 +577,7 @@ async function generateDealCardImage(product, outputPath = null) {
 
 module.exports = {
   generateDealCardImage,
+  buildCardHtml,
+  isJumiaProduct,
   closeBrowser
 };

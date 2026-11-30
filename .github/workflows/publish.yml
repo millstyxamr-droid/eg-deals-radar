@@ -1,9 +1,7 @@
 name: Publish Scheduled Deals to Telegram
 
 on:
-  schedule:
-    # Runs every 15 minutes (4 times/hour) at off-peak minutes to avoid GitHub cron congestion
-    - cron: "7,22,37,52 * * * *"
+  # Triggered every 15 minutes via cron-job.org (workflow_dispatch) to avoid GitHub cron delays
   workflow_dispatch:
     inputs:
       limit:

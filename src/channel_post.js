@@ -75,12 +75,25 @@ function categoryToHashtag(catName) {
 }
 
 /**
+ * Detect product source ('jumia' | 'amazon')
+ */
+function detectProductSource(product = {}) {
+  const src = String(product.source || product.store || '').toLowerCase();
+  if (src === 'jumia') return 'jumia';
+  if (product.asin && String(product.asin).startsWith('jumia:')) return 'jumia';
+  const url = String(product.product_url || product.productUrl || '').toLowerCase();
+  if (url.includes('jumia.com')) return 'jumia';
+  return 'amazon';
+}
+
+/**
  * Build a 2-row Telegram inline keyboard for a channel deal post.
- * Row 1 (full width): Affiliate link to Amazon.eg
+ * Row 1 (full width): Affiliate link to Amazon.eg or Jumia.com.eg
  * Row 2 (2 buttons): Deep-link to bot tracking (when bot_username is configured) + info link
  */
 function buildInlineKeyboard(product, slot = 'channel', options = {}) {
-  const productUrl = product.product_url || product.productUrl || (product.asin ? `https://www.amazon.eg/dp/${product.asin}` : '');
+  const source = detectProductSource(product);
+  const productUrl = product.product_url || product.productUrl || (product.asin && source === 'amazon' ? `https://www.amazon.eg/dp/${product.asin}` : '');
   const affiliateUrl = withAffiliate(productUrl, slot);
 
   const settings = config.userSettings || {};
@@ -92,8 +105,9 @@ function buildInlineKeyboard(product, slot = 'channel', options = {}) {
 
   const infoUrl = options.infoUrl || tgSettings.deals_site_url || 'https://t.me/eg_deals_radar';
 
+  const buyButtonText = source === 'jumia' ? '🛒 شوفه على جوميا' : '🛒 شوفه على أمازون';
   const row1 = [
-    { text: '🛒 شوفه على أمازون', url: affiliateUrl }
+    { text: buyButtonText, url: affiliateUrl }
   ];
 
   const row2 = [];
@@ -176,10 +190,13 @@ function buildPostContent(product, slot = 'channel', options = {}) {
     lines.push(`📉 متوسط السعر: ${typicalPriceStr} ج.م`);
   }
 
-  // Unverified discounts are Amazon's own claim: label them explicitly, never as "usual price".
+  const source = detectProductSource(product);
+  const storeDisplayName = source === 'jumia' ? 'جوميا' : 'أمازون';
+
+  // Unverified discounts are store's own claim: label them explicitly, never as "usual price".
   const advertisedDiscount = Number(product.advertised_discount_pct);
   if (!hasVerifiedHistory && advertisedDiscount > 0) {
-    lines.push(`🏷️ خصم معلن من أمازون: ${Math.round(advertisedDiscount)}% (مقارنة بالسعر المعلن)`);
+    lines.push(`🏷️ خصم معلن من ${storeDisplayName}: ${Math.round(advertisedDiscount)}% (مقارنة بالسعر المعلن)`);
   }
 
   // 3. Smart Unit price line (only when truly useful and not redundant with total price)
@@ -206,7 +223,8 @@ function buildPostContent(product, slot = 'channel', options = {}) {
   // 4. Affiliate link (formatted as clean, high-converting HTML hyperlink)
   const productUrl = product.product_url || product.productUrl || '';
   const affiliateUrl = withAffiliate(productUrl, slot);
-  lines.push(`🛒 <b>رابط الشراء:</b> <a href="${affiliateUrl}">اضغط هنا للشراء من أمازون مصر</a>`);
+  const buyAnchorText = source === 'jumia' ? 'اضغط هنا للشراء من جوميا مصر' : 'اضغط هنا للشراء من أمازون مصر';
+  lines.push(`🛒 <b>رابط الشراء:</b> <a href="${affiliateUrl}">${buyAnchorText}</a>`);
 
   // 5. Trust & Seller notes (Yousif Ayman style)
   const settings = config.userSettings || {};
@@ -221,15 +239,25 @@ function buildPostContent(product, slot = 'channel', options = {}) {
     : (tgSettings.include_hub_links !== undefined ? tgSettings.include_hub_links : true);
 
   if (includeTrust) {
-    lines.push(`🚚 توصيل سريع برايم | البائع: أمازون مصر`);
-    lines.push(`⚠️ لو السعر أو البائع اتغير = العرض انتهى`);
+    if (source === 'jumia') {
+      lines.push(`🚚 توصيل سريع جوميا إكسبريس | المتجر: جوميا مصر`);
+      lines.push(`⚠️ لو السعر أو التوفر اتغير = العرض انتهى`);
+    } else {
+      lines.push(`🚚 توصيل سريع برايم | البائع: أمازون مصر`);
+      lines.push(`⚠️ لو السعر أو البائع اتغير = العرض انتهى`);
+    }
   }
 
   // 6. Hub links for stacked conversions (clean HTML hyperlinks)
   if (includeHub) {
-    const hubUrl = withAffiliate('https://www.amazon.eg/b?node=21863836031', `${slot}_hub`);
     lines.push(`══════════════════`);
-    lines.push(`» <a href="${hubUrl}">جميع عروض وتخفيضات السوبرماركت اليوم من هنا</a>`);
+    if (source === 'jumia') {
+      const hubUrl = withAffiliate('https://www.jumia.com.eg/flash-sales/', `${slot}_hub`);
+      lines.push(`» <a href="${hubUrl}">جميع عروض الفلاش وتخفيضات جوميا اليوم من هنا</a>`);
+    } else {
+      const hubUrl = withAffiliate('https://www.amazon.eg/b?node=21863836031', `${slot}_hub`);
+      lines.push(`» <a href="${hubUrl}">جميع عروض وتخفيضات السوبرماركت اليوم من هنا</a>`);
+    }
     lines.push(`» <a href="https://t.me/eg_deals_radar">قناة رادار العروض والتوفير على تليجرام</a>`);
   }
 
@@ -324,6 +352,8 @@ function selectCandidateDeals(options = {}) {
       d.computed_at,
       p.title,
       p.brand,
+      COALESCE(p.source, p.store, 'amazon') AS source,
+      COALESCE(p.store, 'amazon') AS store,
       p.category_id,
       coalesce(c.name_ar, c.name, p.category_id, 'عروض') AS category_name,
       p.image_url,
@@ -412,11 +442,29 @@ function selectCandidateDeals(options = {}) {
     return 0;
   });
 
-  // 5. Select items enforcing category diversity: maximum maxPerCategory per department
+  // 5. Interleave Amazon and Jumia candidates to distribute daily posts across both stores,
+  //    while enforcing category diversity: maximum maxPerCategory per department
+  const amazonPool = [];
+  const jumiaPool = [];
+  for (const item of eligible) {
+    if (detectProductSource(item) === 'jumia') {
+      jumiaPool.push(item);
+    } else {
+      amazonPool.push(item);
+    }
+  }
+
+  const interleaved = [];
+  const maxLen = Math.max(amazonPool.length, jumiaPool.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < amazonPool.length) interleaved.push(amazonPool[i]);
+    if (i < jumiaPool.length) interleaved.push(jumiaPool[i]);
+  }
+
   const selected = [];
   const categoryCounts = new Map();
 
-  for (const item of eligible) {
+  for (const item of interleaved) {
     if (selected.length >= limit) break;
 
     const cat = item.category_name || item.category_id || 'عام';
@@ -523,6 +571,7 @@ module.exports = {
   getCairoDateString,
   buildCairoScheduleSlots,
   categoryToHashtag,
+  detectProductSource,
   buildInlineKeyboard,
   buildPostContent,
   isPublishableDeal,

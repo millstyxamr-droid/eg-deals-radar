@@ -112,14 +112,40 @@ function detectStore(urlStr) {
 }
 
 /**
+ * Returns Jumia affiliate configuration merging env vars and config.json (affiliate.jumia)
+ */
+function getJumiaConfig(overrideCfg = null) {
+  const affCfg = readAffiliateConfig();
+  const jumiaSection = (affCfg && typeof affCfg.jumia === 'object' && affCfg.jumia) ? affCfg.jumia : {};
+  const merged = {
+    enabled: jumiaSection.enabled !== undefined ? Boolean(jumiaSection.enabled) : true,
+    network: (jumiaSection.network || 'jforce').toLowerCase(),
+    tracking_url: (process.env.JUMIA_AFFILIATE_URL || jumiaSection.tracking_url || '').trim(),
+    affiliate_code: (jumiaSection.affiliate_code || '').trim(),
+    casid: (process.env.JUMIA_AFFILIATE_TAG || jumiaSection.casid || affCfg.jumia_casid || DEFAULT_JUMIA_AFFILIATE_TAG).trim(),
+    adjust_tracker: (process.env.JUMIA_ADJUST_TRACKER || jumiaSection.adjust_tracker || affCfg.jumia_adjust_tracker || DEFAULT_JUMIA_ADJUST_TRACKER).trim()
+  };
+
+  if (process.env.JUMIA_AFFILIATE_ENABLED !== undefined) {
+    merged.enabled = process.env.JUMIA_AFFILIATE_ENABLED.toLowerCase() !== 'false';
+  }
+
+  if (overrideCfg && typeof overrideCfg === 'object') {
+    Object.assign(merged, overrideCfg);
+  }
+  return merged;
+}
+
+/**
  * Append or replace affiliate tag and UTM parameters on supported store URLs (Amazon, Jumia, Noon).
  *
  * @param {string} url - Original product URL
  * @param {string} [slot='channel'] - Publishing slot/campaign identifier
  * @param {string} [tagOverride] - Optional tag override
+ * @param {Object} [options] - Optional overrides (e.g. { jumiaConfig })
  * @returns {string} - Modified URL with affiliate and UTM tags, or original URL
  */
-function withAffiliate(url, slot = 'channel', tagOverride = null) {
+function withAffiliate(url, slot = 'channel', tagOverride = null, options = {}) {
   if (!url || typeof url !== 'string') {
     return url;
   }
@@ -152,24 +178,42 @@ function withAffiliate(url, slot = 'channel', tagOverride = null) {
     return parsed.toString();
   }
 
-  // Handle Jumia URLs (Jumia Force / Adjust attribution)
+  // Handle Jumia URLs (supports disabled toggle, Jumia KOL / ArabClicks / Admitad tracking_url, and JForce Adjust)
   if (isJumiaUrl(url)) {
-    const affCfg = readAffiliateConfig();
-    const casid = (
-      tagOverride ||
-      process.env.JUMIA_AFFILIATE_TAG ||
-      affCfg.jumia_casid ||
-      DEFAULT_JUMIA_AFFILIATE_TAG
-    ).trim();
-    const tracker = (
-      process.env.JUMIA_ADJUST_TRACKER ||
-      affCfg.jumia_adjust_tracker ||
-      DEFAULT_JUMIA_ADJUST_TRACKER
-    ).trim();
+    const jumiaCfg = getJumiaConfig(options && options.jumiaConfig);
+    if (!jumiaCfg.enabled) {
+      return url;
+    }
+
+    // 1. Custom tracking_url template (Jumia KOL / ArabClicks / Admitad)
+    if (jumiaCfg.tracking_url) {
+      if (jumiaCfg.tracking_url.includes('{url}')) {
+        return jumiaCfg.tracking_url.replace(/\{url\}/g, encodeURIComponent(url));
+      }
+      try {
+        const trackObj = new URL(jumiaCfg.tracking_url);
+        const targetParam = jumiaCfg.network === 'admitad' ? 'ulp' : 'url';
+        trackObj.searchParams.set(targetParam, url);
+        if (jumiaCfg.affiliate_code && !trackObj.searchParams.has('subid')) {
+          trackObj.searchParams.set('subid', jumiaCfg.affiliate_code);
+        }
+        return trackObj.toString();
+      } catch (e) {
+        const sep = jumiaCfg.tracking_url.includes('?') ? '&' : '?';
+        return `${jumiaCfg.tracking_url}${sep}url=${encodeURIComponent(url)}`;
+      }
+    }
+
+    // 2. JForce / Adjust attribution (default)
+    const casid = (tagOverride || jumiaCfg.casid || DEFAULT_JUMIA_AFFILIATE_TAG).trim();
+    const tracker = (jumiaCfg.adjust_tracker || DEFAULT_JUMIA_ADJUST_TRACKER).trim();
 
     parsed.searchParams.set('utm_source', 'JFORCE');
     parsed.searchParams.set('utm_medium', 'JF_Affiliate');
     parsed.searchParams.set('utm_campaign', 'JF_Affiliate_EG');
+    if (jumiaCfg.affiliate_code) {
+      parsed.searchParams.set('aff_id', jumiaCfg.affiliate_code);
+    }
     if (casid) {
       parsed.searchParams.set('adj_label', `casid*${casid}^type*jforce`);
     }
@@ -209,6 +253,7 @@ module.exports = {
   detectStore,
   resetAffiliateWarning,
   getAffiliateTag,
+  getJumiaConfig,
   DEFAULT_AFFILIATE_TAG,
   DEFAULT_JUMIA_AFFILIATE_TAG,
   DEFAULT_NOON_AFFILIATE_TAG

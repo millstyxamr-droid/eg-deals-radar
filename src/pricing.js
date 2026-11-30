@@ -298,9 +298,10 @@ function calculatePercentile(sortedPrices, p) {
 
 /**
  * Computes price statistics for an ASIN within the last N days (or all time)
+ * Optional source filter ('amazon' | 'jumia') to isolate historical snapshots by store.
  * Returns: { count, min, max, p10, p30, median, p50, p90, last_price, days_observed }
  */
-function getPriceStats(asin, days = null, dbInstance = null) {
+function getPriceStats(asin, days = null, dbInstance = null, source = null) {
   const activeDb = dbInstance || getDb();
   let query = `
     SELECT price, scraped_at
@@ -309,6 +310,11 @@ function getPriceStats(asin, days = null, dbInstance = null) {
       AND ${TRUSTED_SNAPSHOT_SQL}
   `;
   const params = [asin];
+
+  if (source && (source === 'amazon' || source === 'jumia')) {
+    query += ` AND COALESCE(store, source, 'amazon') = ?`;
+    params.push(source);
+  }
 
   if (days && Number.isInteger(days)) {
     query += ` AND scraped_at >= datetime('now', '-' || ? || ' days')`;

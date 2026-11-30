@@ -28,6 +28,8 @@
     "test:normalize": "node --test test/normalize.test.js",
     "channel:post": "node scripts/post_channel.js",
     "channel:dry-run": "node scripts/post_channel.js --dry-run --force-now --schedule --limit 5",
+    "radar": "node scripts/radar_daemon.js",
+    "radar:dry-run": "node scripts/radar_daemon.js --once --skip-scrape --dry-run",
     "audit:unit-price": "node src/pricing.js --unit-price-audit",
     "report:brand": "node scripts/brand_report.js",
     "report:lead": "node scripts/lead_report.js",

@@ -1,19 +1,115 @@
 {
-  "analyzedAt": "2026-11-25T23:30:56.135Z",
-  "totalProducts": 1345,
+  "analyzedAt": "2026-11-30T00:14:18.505Z",
+  "totalProducts": 1737,
   "totalDealsCount": 0,
-  "gatheringDataCount": 1345,
-  "withUnitPriceCount": 1007,
-  "newPriceDropsCount": 1,
+  "gatheringDataCount": 1737,
+  "withUnitPriceCount": 1400,
+  "newPriceDropsCount": 13,
   "topDealsByPercentage": [],
   "topDealsByEgpSavings": [],
   "priceDrops": [
     {
-      "asin": "B0FY2R878H",
-      "title": "مكعبات لحم بقري بلدي من فريش فارم، 500 جرام",
-      "oldPrice": 278.2,
-      "newPrice": 275.95,
+      "asin": "B0G64DTY1V",
+      "title": "افوكادو من فريش سورس، 500 جرام",
+      "oldPrice": 170,
+      "newPrice": 160,
+      "dropAmount": 10,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0HB16FBKH",
+      "title": "جبنة كريمية قابلة للدهن من ابو الولد - كيس 20 جرام",
+      "oldPrice": 5,
+      "newPrice": 3,
+      "dropAmount": 2,
+      "discountPct": 0
+    },
+    {
+      "asin": "B08WJJJ9GT",
+      "title": "حليب التمر من سيريلاك، 125 جرام",
+      "oldPrice": 58.8,
+      "newPrice": 57.74,
+      "dropAmount": 1.06,
+      "discountPct": 0
+    },
+    {
+      "asin": "B08WJMWHN6",
+      "title": "ريحانة نشا ذرة 240 gm",
+      "oldPrice": 19.9,
+      "newPrice": 18.9,
+      "dropAmount": 1,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0G1YRXF79",
+      "title": "زبادي سادة طبيعي من دانون، 12 × 85 جرام",
+      "oldPrice": 84,
+      "newPrice": 81,
+      "dropAmount": 3,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0G2SX1G2F",
+      "title": "زبادي طبيعي كامل الدسم من ذا ميلكمان، 170 جرام",
+      "oldPrice": 17.5,
+      "newPrice": 15,
+      "dropAmount": 2.5,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0G1YPW241",
+      "title": "زبادي يوناني سادة من دانون، 120 جرام",
+      "oldPrice": 24,
+      "newPrice": 21.75,
       "dropAmount": 2.25,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0C7RKPC7W",
+      "title": "سمن نباتي أصفر من كريستال - 1 كجم",
+      "oldPrice": 150.14,
+      "newPrice": 130,
+      "dropAmount": 20.14,
+      "discountPct": 0
+    },
+    {
+      "asin": "B08WJMDZNR",
+      "title": "سنبلة الفرات دقيق القمح الكامل 1 كجم",
+      "oldPrice": 45.15,
+      "newPrice": 43.58,
+      "dropAmount": 1.57,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0FWCY94ZV",
+      "title": "طماطم من فريش روتس، 1 كجم، مصر",
+      "oldPrice": 41.75,
+      "newPrice": 40.95,
+      "dropAmount": 0.8,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0FWC3NPTV",
+      "title": "فرانكفورترز لحم بقري من مفازة، 250 جرام",
+      "oldPrice": 135,
+      "newPrice": 133.95,
+      "dropAmount": 1.05,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0BCZHVBPC",
+      "title": "مجموعة زجاجات مياه 600 مل من 20 قطعة من بوفانا",
+      "oldPrice": 150,
+      "newPrice": 140,
+      "dropAmount": 10,
+      "discountPct": 0
+    },
+    {
+      "asin": "B0D42D6YDG",
+      "title": "مشروب منكه من بيبسي بنكهة الكولا غازي في زجاجة سعة 2.43 لتر",
+      "oldPrice": 48.95,
+      "newPrice": 43.04,
+      "dropAmount": 5.91,
       "discountPct": 0
     }
   ]

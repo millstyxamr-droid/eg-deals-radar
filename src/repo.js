@@ -51,16 +51,17 @@ function upsertCategory(cat) {
 function upsertProduct(prod) {
   const stmt = db.prepare(`
     INSERT INTO products (
-      asin, store, store_sku, canonical_id, title, title_norm, brand, category_id, image_url, product_url,
+      asin, store, source, store_sku, canonical_id, title, title_norm, brand, category_id, image_url, product_url,
       weight_value, weight_unit, pack_count, size_text, unit_price, unit_price_unit,
       first_seen_at, last_seen_at, is_active
     ) VALUES (
-      @asin, @store, @store_sku, @canonical_id, @title, @title_norm, @brand, @category_id, @image_url, @product_url,
+      @asin, @store, @source, @store_sku, @canonical_id, @title, @title_norm, @brand, @category_id, @image_url, @product_url,
       @weight_value, @weight_unit, @pack_count, @size_text, @unit_price, @unit_price_unit,
       @first_seen_at, @last_seen_at, @is_active
     )
     ON CONFLICT(asin) DO UPDATE SET
       store = coalesce(excluded.store, products.store),
+      source = coalesce(excluded.source, products.source),
       store_sku = coalesce(excluded.store_sku, products.store_sku),
       canonical_id = coalesce(excluded.canonical_id, products.canonical_id),
       title = excluded.title,
@@ -92,6 +93,7 @@ function upsertProduct(prod) {
   return stmt.run({
     asin: prod.asin,
     store: prod.store || 'amazon',
+    source: prod.source || prod.store || 'amazon',
     store_sku: prod.store_sku || prod.storeSku || null,
     canonical_id: prod.canonical_id || prod.canonicalId || null,
     title: prod.title,
@@ -136,7 +138,7 @@ function insertSnapshot(snap) {
     in_stock: snap.in_stock !== undefined ? snap.in_stock : 1,
     discount_badge: snap.discount_badge || snap.discount || null,
     stock_note: snap.stock_note || snap.stockNote || null,
-    source: snap.source || 'scraper'
+    source: snap.source || snap.store || 'amazon'
   });
 }
 
@@ -512,9 +514,12 @@ function saveDepartmentBatch({ items, runId, categoryId, categoryName, pageIdent
 
     if (isSuccess && items && items.length > 0) {
       for (const item of items) {
+        const itemStore = item.store || 'amazon';
+        const itemSource = item.source || itemStore;
         upsertProduct({
           asin: item.asin,
-          store: item.store || 'amazon',
+          store: itemStore,
+          source: itemSource,
           store_sku: item.store_sku || null,
           canonical_id: item.canonical_id || null,
           title: item.title,
@@ -533,14 +538,15 @@ function saveDepartmentBatch({ items, runId, categoryId, categoryName, pageIdent
         if (Number.isFinite(numericPrice) && numericPrice > 1) {
           insertSnapshot({
             asin: item.asin,
-            store: item.store || 'amazon',
+            store: itemStore,
             run_id: runId,
             scraped_at: now,
             price: numericPrice,
             list_price: item.oldPriceNum,
+            in_stock: item.inStock !== undefined ? (item.inStock ? 1 : 0) : (item.in_stock !== undefined ? item.in_stock : 1),
             discount_badge: item.discount,
             stock_note: item.stock_note || item.stockNote || null,
-            source: 'full_store_scraper'
+            source: itemSource
           });
         }
 

@@ -43,6 +43,7 @@ function initSchema() {
     CREATE TABLE IF NOT EXISTS products (
       asin TEXT PRIMARY KEY,
       store TEXT DEFAULT 'amazon',
+      source TEXT DEFAULT 'amazon',
       store_sku TEXT,
       canonical_id TEXT,
       title TEXT NOT NULL,
@@ -74,7 +75,7 @@ function initSchema() {
       in_stock INTEGER DEFAULT 1,
       discount_badge TEXT,
       stock_note TEXT,
-      source TEXT,
+      source TEXT DEFAULT 'amazon',
       FOREIGN KEY(asin) REFERENCES products(asin)
     );
 
@@ -131,6 +132,7 @@ function initSchema() {
       confidence TEXT,
       all_time_low INTEGER DEFAULT 0,
       price_index REAL,
+      source TEXT DEFAULT 'amazon',
       computed_at TEXT NOT NULL,
       FOREIGN KEY(asin) REFERENCES products(asin)
     );
@@ -179,6 +181,10 @@ function migrateSchema() {
   if (!prodCols.includes('store')) {
     db.exec(`ALTER TABLE products ADD COLUMN store TEXT DEFAULT 'amazon';`);
   }
+  if (!prodCols.includes('source')) {
+    db.exec(`ALTER TABLE products ADD COLUMN source TEXT DEFAULT 'amazon';`);
+    db.exec(`UPDATE products SET source = COALESCE(store, 'amazon') WHERE source IS NULL;`);
+  }
   if (!prodCols.includes('store_sku')) {
     db.exec(`ALTER TABLE products ADD COLUMN store_sku TEXT;`);
   }
@@ -201,12 +207,23 @@ function migrateSchema() {
   if (!snapCols.includes('stock_note')) {
     db.exec(`ALTER TABLE price_snapshots ADD COLUMN stock_note TEXT;`);
   }
+  if (!snapCols.includes('source')) {
+    db.exec(`ALTER TABLE price_snapshots ADD COLUMN source TEXT DEFAULT 'amazon';`);
+  }
+  db.exec(`UPDATE price_snapshots SET source = COALESCE(store, 'amazon') WHERE source IS NULL;`);
+
+  const dealsCols = db.pragma('table_info(deals_scores)').map(c => c.name);
+  if (!dealsCols.includes('source')) {
+    db.exec(`ALTER TABLE deals_scores ADD COLUMN source TEXT DEFAULT 'amazon';`);
+  }
 
   // Ensure indexes on migrated columns exist
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_products_store ON products(store);
+    CREATE INDEX IF NOT EXISTS idx_products_source ON products(source);
     CREATE INDEX IF NOT EXISTS idx_products_canonical ON products(canonical_id);
     CREATE INDEX IF NOT EXISTS idx_snapshots_store ON price_snapshots(store);
+    CREATE INDEX IF NOT EXISTS idx_snapshots_source ON price_snapshots(source);
   `);
 
   // Check runs table

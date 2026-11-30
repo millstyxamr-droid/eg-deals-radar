@@ -5,7 +5,16 @@
     "amazon_tag": "egdealsradar-21",
     "jumia_casid": "2ed19718-58e1-47a5-a5d2-c9778e6ac732",
     "jumia_adjust_tracker": "1hao9f64_1heefw7z",
-    "_شرح": "أكواد الأفلييت المعتمدة لأمازون مصر وجوميا مصر (JForce)"
+    "jumia": {
+      "enabled": true,
+      "network": "jforce",
+      "tracking_url": "",
+      "affiliate_code": "",
+      "casid": "2ed19718-58e1-47a5-a5d2-c9778e6ac732",
+      "adjust_tracker": "1hao9f64_1heefw7z",
+      "_شرح": "إعدادات أفلييت جوميا: يدعم Jumia KOL / JForce أو ArabClicks أو Admitad — ضع رابط التتبع مع {url} أو كود التتبع، وفعّل أو عطّل عبر enabled"
+    },
+    "_شرح": "أكواد الأفلييت المعتمدة لأمازون مصر وجوميا مصر (JForce / KOL / ArabClicks / Admitad)"
   },
 
   "telegram": {
@@ -31,5 +40,23 @@
   "scraper": {
     "schedule_cron": "0 */2 * * *",
     "cron_description": "تشغيل الكشط وفحص العروض كل ساعتين تلقائياً عبر GitHub Actions"
+  },
+
+  "radar": {
+    "fast_scan_min_minutes": 2,
+    "fast_scan_max_minutes": 4,
+    "post_jitter_min_minutes": 3,
+    "post_jitter_max_minutes": 9,
+    "max_posts_per_hour": 4,
+    "full_crawl_interval_minutes": 120,
+    "fast_categories": [
+      "amazon-deals",
+      "amz-electronics",
+      "amz-appliances",
+      "amz-kitchen",
+      "amz-mobiles"
+    ],
+    "include_jumia_flash": true,
+    "_شرح": "إعدادات الرادار الفوري 24/7: فحص صفحات العروض كل 2-4 دقائق عشوائياً، ونشر الصفقات الجديدة فوراً مع فاصل عشوائي (3-9 دقائق) لمنع النشر في ساعات ثابتة"
   }
 }

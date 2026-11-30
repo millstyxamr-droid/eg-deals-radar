@@ -2,9 +2,8 @@ name: Scrape Amazon Egypt Tez Catalog
 
 on:
   schedule:
-    # Every 4 hours (6 runs/day). 2-hourly runs queued up because a full
-    # crawl can exceed 2h, and aggressive frequency triggers Amazon 503s.
-    - cron: "0 */4 * * *"
+    # Every 2 hours to keep Amazon Egypt & Jumia Egypt deals fresh
+    - cron: "0 */2 * * *"
   push:
     branches:
       - main
@@ -45,6 +44,9 @@ jobs:
 
     env:
       AMAZON_AFFILIATE_TAG: ${{ secrets.AMAZON_AFFILIATE_TAG }}
+      JUMIA_AFFILIATE_TAG: ${{ secrets.JUMIA_AFFILIATE_TAG }}
+      JUMIA_AFFILIATE_URL: ${{ secrets.JUMIA_AFFILIATE_URL }}
+      JUMIA_ADJUST_TRACKER: ${{ secrets.JUMIA_ADJUST_TRACKER }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       ALLOWED_CHAT_IDS: ${{ secrets.ALLOWED_CHAT_IDS }}
@@ -178,6 +180,14 @@ jobs:
           fi
           echo "[*] Executing: node full_store_scraper.js $ARGS"
           node full_store_scraper.js $ARGS
+
+      - name: Run Jumia Egypt Scraper (Flash Sales, Supermarket, Appliances, Cleaning)
+        id: run-jumia-scraper
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          echo "[*] Executing: node scrapers/jumia_scraper.js --pages 2"
+          node scrapers/jumia_scraper.js --pages 2
 
       - name: Run Deals & Price Drops Tracker
         run: node deals_tracker.js

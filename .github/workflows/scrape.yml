@@ -1,15 +1,16 @@
 name: Scrape Amazon Egypt Tez Catalog
 
 on:
-  schedule:
-    # Every 2 hours to keep Amazon Egypt & Jumia Egypt deals fresh
-    - cron: "0 */2 * * *"
-  push:
-    branches:
-      - main
-    paths:
-      - 'general_keywords.json'
-      - '.github/workflows/scrape.yml'
+  # Disabled: 24/7 radar_daemon.js on Render now handles continuous scraping & instant publishing.
+  # schedule:
+  #   # Every 2 hours to keep Amazon Egypt & Jumia Egypt deals fresh
+  #   - cron: "0 */2 * * *"
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - 'general_keywords.json'
+  #     - '.github/workflows/scrape.yml'
   workflow_dispatch:
     inputs:
       limit:

@@ -230,4 +230,13 @@ describe('Normalize & Deduplication Tests', () => {
     assert.notStrictEqual(key1, key2);
     assert.notStrictEqual(key1, key3);
   });
+
+  // 21. Regression tests: word boundaries & no generic Arabic fallback
+  test('Case 21: Regression - word boundaries prevent Axe false positives and generic words return null', () => {
+    assert.strictEqual(extractBrand('شيكولاتة كراميل ميني من جالاكسي، 154 جم'), 'Galaxy');
+    assert.notStrictEqual(extractBrand('Maxell Magic Carpet Shampoo 750 ml'), 'Axe');
+    assert.notStrictEqual(extractBrand('اكسترا هايجين مناديل مبللة للأطفال'), 'Axe');
+    assert.strictEqual(extractBrand('منظف ارضيات برائحة الصنوبر 1 لتر'), null);
+    assert.strictEqual(extractBrand('لحم مفروم طازج 500 جم'), null);
+  });
 });

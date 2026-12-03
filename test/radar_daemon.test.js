@@ -54,4 +54,12 @@ describe('24/7 Fast Radar Daemon (scripts/radar_daemon.js)', () => {
     const result = isWithinPublishingHours();
     assert.equal(typeof result, 'boolean');
   });
+
+  it('isWithinPublishingHours returns false when currentHour is outside allowedHours', () => {
+    assert.equal(isWithinPublishingHours({ currentHour: 3, allowedHours: [9, 12, 18] }), false);
+  });
+
+  it('isWithinPublishingHours returns true when currentHour is inside allowedHours', () => {
+    assert.equal(isWithinPublishingHours({ currentHour: 12, allowedHours: [9, 12, 18] }), true);
+  });
 });

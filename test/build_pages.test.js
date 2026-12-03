@@ -170,4 +170,21 @@ describe('Static Site Generator Tests (Deals & Brand Pages)', () => {
     assert.strictEqual(dirHtml.includes('سعر الوحدة'), true, 'Must mention unit price');
   });
 
+  test('Test Case 6: Canonical URLs do not use example.com and dist/brand cleans stale brands', () => {
+    const dealsHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
+    assert.strictEqual(dealsHtml.includes('example.com'), false, 'index.html canonical must not use example.com');
+    assert.strictEqual(dealsHtml.includes('millstyxamr-droid.github.io/eg-deals-radar/'), true, 'index.html canonical must use real SITE_BASE_URL');
+
+    const brandsDir = path.join(distDir, 'brand');
+    const staleDir = path.join(brandsDir, 'stale-fake-brand');
+    fs.mkdirSync(staleDir, { recursive: true });
+    fs.writeFileSync(path.join(staleDir, 'index.html'), '<html>stale</html>', 'utf-8');
+
+    buildBrandPages({ distDir });
+
+    assert.strictEqual(fs.existsSync(staleDir), false, 'Stale brand folders must be removed on rebuild');
+    const dirHtml = fs.readFileSync(path.join(brandsDir, 'index.html'), 'utf-8');
+    assert.strictEqual(dirHtml.includes('example.com'), false, 'brand/index.html canonical must not use example.com');
+  });
+
 });

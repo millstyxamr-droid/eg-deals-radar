@@ -1,6 +1,6 @@
 # رادار كشف عروض وتخفيضات مصر الشامل (Egypt Deals Radar & Multi-Store Scraper)
 
-[![Scrape Amazon Egypt Tez Catalog](https://github.com/millstyxamr-droid/amazon-deals-radar/actions/workflows/scrape.yml/badge.svg)](https://github.com/millstyxamr-droid/amazon-deals-radar/actions/workflows/scrape.yml)
+[![Scrape Amazon Egypt Tez Catalog](https://github.com/millstyxamr-droid/eg-deals-radar/actions/workflows/scrape.yml/badge.svg)](https://github.com/millstyxamr-droid/eg-deals-radar/actions/workflows/scrape.yml)
 
 مشروع متكامل ومتقدم لكشط بيانات عروض وتخفيضات **أمازون مصر بالكامل (Amazon Egypt)** و **جوميا مصر (Jumia Egypt)** مع **بنية متعددة المتاجر (Multi-Store Architecture)** ومحرك ذكي لكشف العروض الحقيقية، مقارنة الأسعار بين المتاجر لرصد المتجر الأرخص، وتتبع تاريخ الأسعار واستبعاد التخفيضات الوهمية.
 
@@ -200,7 +200,7 @@
   ```
   السكربت بيحذف لقطات `seed_history`، وبيصفّر `deals_scores` و`channel_queue` المعلّقة، لأنها كانت محسوبة من الداتا القديمة.
 - **الاختبارات معزولة تماماً:** `test/build_pages.test.js` و`test/brand_report.test.js` بيبنوا قاعدة بيانات مؤقتة عبر `CATALOG_DB_PATH`، فمش بيعتمدوا على داتا الإنتاج ولا بيلمسوا `dist/` الحقيقي.
-- **لا يُنشر أي "خصم حقيقي"** قبل مرور 7 أيام على الأقل و5 لقطات سعرية حقيقية لنفس المنتج. قبل كده الواجهة بتعرض "لسه بنجمع بيانات".
+- **لا يُنشر أي "خصم حقيقي"** قبل مرور 4 أيام على الأقل و5 لقطات سعرية حقيقية لنفس المنتج. قبل كده الواجهة بتعرض "لسه بنجمع بيانات".
 
 ---
 

@@ -278,7 +278,7 @@ function wasAlertSent(asin, rule, withinHours) {
   const stmt = db.prepare(`
     SELECT 1 FROM alerts
     WHERE asin = ? AND rule = ? AND sent_at IS NOT NULL
-      AND sent_at >= datetime('now', '-' || ? || ' hours')
+      AND datetime(sent_at) >= datetime('now', '-' || ? || ' hours')
     LIMIT 1
   `);
   const row = stmt.get(asin, rule, hours);
@@ -286,9 +286,34 @@ function wasAlertSent(asin, rule, withinHours) {
 }
 
 /**
+ * Whether the most recent internal ('system') alert for this rule already recorded this price
+ */
+function isSystemAlertLogged(asin, rule, price) {
+  const row = db.prepare(`
+    SELECT price FROM alerts
+    WHERE asin = ? AND rule = ? AND channel = 'system'
+    ORDER BY triggered_at DESC, id DESC
+    LIMIT 1
+  `).get(asin, rule);
+  return Boolean(row && row.price === price);
+}
+
+/**
  * Save a computed deal score into deals_scores
  */
 function saveDealScore(score) {
+  // The radar re-analyzes the whole catalog every few minutes: only store changes.
+  const prev = getLatestDealScore(score.asin);
+  const same = (a, b) => (a === undefined || a === null ? null : a) === (b === undefined || b === null ? null : b);
+  if (prev
+    && ['fair_price', 'typical_price', 'historical_discount_pct', 'price_index'].every(k => same(prev[k], score[k]))
+    && prev.advertised_discount_pct === (score.advertised_discount_pct || 0)
+    && prev.is_real_deal === (score.is_real_deal ? 1 : 0)
+    && prev.confidence === (score.confidence || 'low')
+    && prev.all_time_low === (score.all_time_low ? 1 : 0)) {
+    return { changes: 0 };
+  }
+
   const stmt = db.prepare(`
     INSERT INTO deals_scores (
       asin, run_id, fair_price, typical_price, historical_discount_pct,
@@ -428,6 +453,24 @@ function getProductsForExport() {
             });
           } catch (e) {}
         }
+      }
+    } else if (currentPriceNum > 0) {
+      // A stored unit price goes stale when the price changes. The stored size may miss the
+      // pack count and the title parse may double-count it, so use whichever result is
+      // closest to the known value.
+      const candidates = [
+        { weight_value: weightVal, weight_unit: weightUnit, pack_count: packCount },
+        pricing.parseSize(p.title)
+      ]
+        .map(size => pricing.calculateUnitPrice(currentPriceNum, size))
+        .filter(c => c && c.unit_price > 0 && c.unit_price_unit === unitPriceUnit);
+      const distance = c => Math.abs(Math.log(c.unit_price / unitPrice));
+      candidates.sort((a, b) => distance(a) - distance(b));
+      if (candidates.length > 0 && candidates[0].unit_price !== unitPrice) {
+        unitPrice = candidates[0].unit_price;
+        try {
+          updateProductUnitPrice(p.asin, { unit_price: unitPrice });
+        } catch (e) {}
       }
     }
 
@@ -604,9 +647,17 @@ function saveDepartmentBatch({ items, runId, categoryId, categoryName, pageIdent
  */
 function getLastCheckpointRun() {
   const stmt = db.prepare(`
-    SELECT * FROM runs
-    WHERE last_page IS NOT NULL AND status IN ('running', 'interrupted', 'failed')
-    ORDER BY started_at DESC
+    SELECT * FROM runs r
+    WHERE r.last_page IS NOT NULL
+      AND r.status IN ('running', 'interrupted', 'failed', 'rate_limited_paused')
+      -- single-category radar scans and stale runs are not resumable full crawls
+      AND r.pages_total > 1
+      AND datetime(r.started_at) >= datetime('now', '-24 hours')
+      AND NOT EXISTS (
+        SELECT 1 FROM runs n
+        WHERE n.status = 'completed' AND n.pages_total > 1 AND n.started_at > r.started_at
+      )
+    ORDER BY r.started_at DESC
     LIMIT 1
   `);
   return stmt.get();
@@ -937,6 +988,81 @@ function getScheduledAsinsForDate(dateStr) {
   return new Set(rows.map(r => r.asin));
 }
 
+// Cairo calendar date of a queue row. Radar rows store scheduled_at in UTC, so their
+// slot ("radar-YYYY-MM-DD-HHmm") is the only reliable Cairo date.
+const QUEUE_CAIRO_DATE_SQL = `CASE
+  WHEN cq.slot LIKE 'radar-%' THEN substr(cq.slot, 7, 10)
+  ELSE substr(cq.scheduled_at, 1, 10)
+END`;
+
+/**
+ * Get ASINs, canonical IDs, and normalized titles already posted in the last N days
+ */
+function getRecentPostedProductKeys(days = 7) {
+  const rows = db.prepare(`
+    SELECT DISTINCT cq.asin, p.canonical_id, p.title_norm
+    FROM channel_queue cq
+    LEFT JOIN products p ON cq.asin = p.asin
+    WHERE cq.status = 'posted'
+      AND datetime(cq.posted_at) >= datetime('now', '-' || ? || ' days')
+  `).all(days);
+
+  const asins = new Set();
+  const canonicalIds = new Set();
+  const titleNorms = new Set();
+  for (const r of rows) {
+    if (r.asin) asins.add(r.asin);
+    if (r.canonical_id) canonicalIds.add(r.canonical_id);
+    if (r.title_norm) titleNorms.add(r.title_norm);
+  }
+  return { asins, canonicalIds, titleNorms };
+}
+
+/**
+ * Get ASINs, canonical IDs, and normalized titles already scheduled/posted for a given date
+ */
+function getScheduledProductKeysForDate(dateStr) {
+  const rows = db.prepare(`
+    SELECT DISTINCT cq.asin, p.canonical_id, p.title_norm
+    FROM channel_queue cq
+    LEFT JOIN products p ON cq.asin = p.asin
+    WHERE ${QUEUE_CAIRO_DATE_SQL} = ?
+  `).all(dateStr);
+
+  const asins = new Set();
+  const canonicalIds = new Set();
+  const titleNorms = new Set();
+  for (const r of rows) {
+    if (r.asin) asins.add(r.asin);
+    if (r.canonical_id) canonicalIds.add(r.canonical_id);
+    if (r.title_norm) titleNorms.add(r.title_norm);
+  }
+  return { asins, canonicalIds, titleNorms };
+}
+
+/**
+ * Count how many items have already been posted or scheduled per category for a given date
+ */
+function getCategoryPostCountsForDate(dateStr) {
+  const rows = db.prepare(`
+    SELECT
+      COALESCE(c.name_ar, c.name, p.category_id, 'عروض') AS cat_key,
+      COUNT(*) AS cnt
+    FROM channel_queue cq
+    JOIN products p ON cq.asin = p.asin
+    LEFT JOIN categories c ON p.category_id = c.id
+    WHERE cq.status IN ('posted', 'pending')
+      AND ${QUEUE_CAIRO_DATE_SQL} = ?
+    GROUP BY cat_key
+  `).all(dateStr);
+
+  const counts = new Map();
+  for (const r of rows) {
+    counts.set(r.cat_key, r.cnt);
+  }
+  return counts;
+}
+
 /**
  * Get statistics of channel_queue
  */
@@ -1022,6 +1148,7 @@ module.exports = {
   logAlert,
   wasAlertSent,
   saveDealScore,
+  isSystemAlertLogged,
   getLatestDealScore,
   updateProductUnitPrice,
   getProductsForExport,
@@ -1043,5 +1170,8 @@ module.exports = {
   getPendingChannelQueue,
   getRecentPostedAsins,
   getScheduledAsinsForDate,
+  getRecentPostedProductKeys,
+  getScheduledProductKeysForDate,
+  getCategoryPostCountsForDate,
   getChannelQueueStats
 };

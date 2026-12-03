@@ -98,10 +98,13 @@ function getCurrentCairoHour() {
   return parseInt(cairoTimeStr, 10) % 24;
 }
 
-function isWithinPublishingHours() {
-  const allowedHours = config.CAIRO_PUBLISHING_HOURS || [];
+function isWithinPublishingHours(options = {}) {
+  const allowedHours = Array.isArray(options.allowedHours)
+    ? options.allowedHours
+    : (config.cairoPublishingHours || config.CAIRO_PUBLISHING_HOURS || []);
   if (allowedHours.length === 0) return true;
-  return allowedHours.includes(getCurrentCairoHour());
+  const hour = typeof options.currentHour === 'number' ? options.currentHour : getCurrentCairoHour();
+  return allowedHours.includes(hour);
 }
 
 /**
@@ -257,10 +260,14 @@ async function runFastRadarCycle(state, options = {}) {
   }
 
   // Trigger instant personal watchlist / price-drop alerts
-  try {
-    await checkAndSendAlerts();
-  } catch (err) {
-    console.warn(`[radar] checkAndSendAlerts warning: ${err.message}`);
+  if (isDryRun) {
+    console.log('[radar] DRY-RUN: skipping Telegram alerts.');
+  } else {
+    try {
+      await checkAndSendAlerts();
+    } catch (err) {
+      console.warn(`[radar] checkAndSendAlerts warning: ${err.message}`);
+    }
   }
 
   if (!isWithinPublishingHours()) {
@@ -276,13 +283,17 @@ async function runFastRadarCycle(state, options = {}) {
   }
 
   const dateStr = getCairoDateString();
+  if (state.postsDate !== dateStr) {
+    state.postsDate = dateStr;
+    state.postsToday = 0;
+  }
   const candidates = selectCandidateDeals({
     limit: hourlyBudget,
     maxPerCategory,
     minDiscountPct,
     dateStr,
     allowFallback: allowTransitional
-  }).filter(item => isPublishableDeal(item, { allowTransitional, minDiscountPct }));
+  }).filter(item => isPublishableDeal(item, { allowTransitional, minDiscountPct, requireTitle: true }));
 
   if (candidates.length === 0) {
     console.log('[radar] No fresh publishable deals found in this cycle.');
@@ -409,11 +420,12 @@ async function main() {
 
     const nowMs = Date.now();
     if (!noFullCrawl && !skipScrape && (nowMs - lastFullCrawlMs) >= fullCrawlIntervalMs) {
+      // Stamp before crawling: a failing crawl must wait for the next interval, not retry every cycle
+      lastFullCrawlMs = nowMs;
       console.log('[radar] 📦 Starting periodic full-store catalog refresh...');
       try {
         await scrapeFullStore({ resume: true });
         state.lastFullCrawlAt = new Date().toISOString();
-        lastFullCrawlMs = Date.now();
       } catch (err) {
         console.warn(`[radar] Full crawl warning: ${err.message}`);
       }

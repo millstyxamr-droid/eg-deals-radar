@@ -115,7 +115,7 @@ function analyzeDeals(options = {}) {
 
       // Log price drop alert into SQLite
       try {
-        repo.logAlert({
+        if (!repo.isSystemAlertLogged(asin, 'price_drop', currentPrice)) repo.logAlert({
           asin,
           rule: 'price_drop',
           threshold: prevPrice,
@@ -147,7 +147,7 @@ function analyzeDeals(options = {}) {
     // Log real deal alert if verified
     if (p.is_real_deal) {
       try {
-        repo.logAlert({
+        if (!repo.isSystemAlertLogged(asin, 'real_deal', currentPrice)) repo.logAlert({
           asin,
           rule: 'real_deal',
           threshold: p.fair_price,

@@ -464,8 +464,8 @@ async function scrapeDepartment(page, dept) {
       if (card.classList.contains('AdHolder') && !card.querySelector('h2')) return;
 
       const heading = card.querySelector('h2 a span, h2 span, h2 a, [data-cy="title-recipe"] h2, a.a-link-normal span > div, [class*="p13n-sc-css-line-clamp"]');
-      const title = heading ? (heading.innerText || heading.textContent || '').trim() : '';
-      if (!title) return;
+      const title = heading ? (heading.innerText || heading.textContent || '').trim().replace(/\s+/g, ' ') : '';
+      if (!title || title.length < 4 || !/[a-zA-Z\u0600-\u06FF]/.test(title) || /^(EGP|ج\.م|LE|SAR)\s*[\d.,]+$/i.test(title)) return;
 
       const img = card.querySelector('img.s-image, img');
       const rawImg = img ? (img.getAttribute('data-src') || img.getAttribute('src') || '') : '';
@@ -702,7 +702,7 @@ async function scrapeFullStore(options = {}) {
       try {
         const recentCats = repo.db.prepare(`
           SELECT id FROM categories
-          WHERE last_scraped_at >= datetime('now', '-6 hours') AND is_active = 1
+          WHERE datetime(last_scraped_at) >= datetime('now', '-6 hours') AND is_active = 1
         `).all().map(r => r.id);
         if (recentCats.length > 0) {
           const before = targetCategories.length;
@@ -956,6 +956,8 @@ async function scrapeFullStore(options = {}) {
 
     // Regenerate CSV, Excel, and HTML
     try {
+      // export_data.js runs on load: drop the cached copy so the radar daemon re-exports every crawl
+      delete require.cache[require.resolve('./export_data.js')];
       require('./export_data.js');
     } catch (e) {
       console.warn('[-] Export data note:', e.message);

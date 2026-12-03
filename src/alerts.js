@@ -14,15 +14,14 @@ const db = require('./db');
 const pricing = require('./pricing');
 const telegram = require('./telegram');
 const config = require('./config');
+const { withAffiliate } = require('./affiliate');
 
 /**
- * Builds affiliate URL with configured tag
+ * Builds affiliate URL with configured tag and UTM / store attribution
  */
-function buildAffiliateUrl(productUrl, asin) {
+function buildAffiliateUrl(productUrl, asin, slot = 'alerts') {
   const base = productUrl || `https://www.amazon.eg/dp/${asin}`;
-  const tag = config.AMAZON_AFFILIATE_TAG;
-  if (!tag) return base;
-  return base.includes('?') ? `${base}&tag=${tag}` : `${base}?tag=${tag}`;
+  return withAffiliate(base, slot);
 }
 
 /**
@@ -114,7 +113,8 @@ async function checkAndSendAlerts(options = {}) {
             product: p,
             currentPrice,
             prevPrice: prevSnap ? prevSnap.price : null,
-            targetChats: [watcher.chat_id]
+            // 'default' rows are seeded from watchlist.json and have no real chat id
+            targetChats: watcher.chat_id === 'default' ? targetChats : [watcher.chat_id]
           });
           if (success) {
             sentCount++;
@@ -135,7 +135,8 @@ async function checkAndSendAlerts(options = {}) {
     }
 
     // Rule 3: historical_low (all_time_low == true with verified history)
-    if (p.all_time_low && p.confidence !== 'low') {
+    // A product whose price never moved is trivially at its minimum: require a real drop.
+    if (p.all_time_low && p.confidence !== 'low' && p.typical_price && currentPrice < p.typical_price) {
       const alreadySent = repo.wasAlertSent(asin, 'historical_low', 24);
       if (!alreadySent) {
         const success = await dispatchAlert({

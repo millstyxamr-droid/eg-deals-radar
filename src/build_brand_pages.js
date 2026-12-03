@@ -7,8 +7,16 @@
 const fs = require('fs');
 const path = require('path');
 const repo = require('./repo');
+const config = require('./config');
 const { extractBrand } = require('./normalize');
 const { withAffiliate, getAffiliateTag } = require('./affiliate');
+
+function getSiteBaseUrl() {
+  const raw = process.env.SITE_BASE_URL
+    || (config.userSettings && config.userSettings.site_base_url)
+    || 'https://millstyxamr-droid.github.io/eg-deals-radar/';
+  return raw.replace(/\/+$/, '') + '/';
+}
 
 /**
  * Escapes HTML entities
@@ -43,10 +51,12 @@ function buildBrandPages(options = {}) {
   const startTime = Date.now();
   const distDir = options.distDir || path.join(__dirname, '..', 'dist');
   const brandsDir = path.join(distDir, 'brand');
+  const siteBaseUrl = getSiteBaseUrl();
 
-  if (!fs.existsSync(brandsDir)) {
-    fs.mkdirSync(brandsDir, { recursive: true });
+  if (fs.existsSync(brandsDir)) {
+    fs.rmSync(brandsDir, { recursive: true, force: true });
   }
+  fs.mkdirSync(brandsDir, { recursive: true });
 
   console.log('[*] Loading products from database for brand B2B catalog...');
   const allProducts = repo.getProductsForExport();
@@ -173,7 +183,7 @@ function buildBrandPages(options = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>عروض وأسعار منتجات ${escapeHtml(brand)} | مقارنة سعر الوحدة B2B</title>
   <meta name="description" content="قائمة شاملة بجميع منتجات ومستلزمات ماركة ${escapeHtml(brand)} على أمازون مصر مرتبة تصاعدياً بسعر الوحدة القياسي لتسهيل التوريدات والمشتريات.">
-  <link rel="canonical" href="https://deals.amazoneg.example.com/brand/${escapeHtml(slug)}/">
+  <link rel="canonical" href="${escapeHtml(siteBaseUrl)}brand/${escapeHtml(slug)}/">
   <style>
     :root {
       --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Cairo", "Noto Sans Arabic", Tahoma, sans-serif;
@@ -311,7 +321,7 @@ function buildBrandPages(options = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>دليل الماركات والشركات B2B | مقارنة أسعار التوريد ووحدة القياس</title>
   <meta name="description" content="تصفح دليل ماركات وشركات أمازون مصر للمشتريات والتوريدات. مقارنة المنتجات بسعر الوحدة القياسي.">
-  <link rel="canonical" href="https://deals.amazoneg.example.com/brand/">
+  <link rel="canonical" href="${escapeHtml(siteBaseUrl)}brand/">
   <style>
     :root {
       --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Cairo", "Noto Sans Arabic", Tahoma, sans-serif;

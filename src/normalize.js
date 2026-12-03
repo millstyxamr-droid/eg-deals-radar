@@ -27,7 +27,9 @@ const BRAND_DICTIONARY = [
   // Bakery & Confectionery (Edita & others)
   { canonical: 'Edita', aliases: ['edita', 'ايديتا', 'إيديتا', 'molto', 'مولتو', 'todo', 'تودو', 'bake rolz', 'بيك رولز', 'bake stix', 'freska', 'فريسكا', 'twinkies', 'توينكيز', 'hohos', 'هوهوز', 'tiger tail'] },
   { canonical: 'Cadbury', aliases: ['cadbury', 'كادبوري', 'كادبورى', 'dairy milk', 'flake', 'moro', 'مورو', 'bubbly'] },
-  { canonical: 'Galaxy', aliases: ['galaxy', 'جالكسي', 'جلاكسي', 'flutes', 'فلوتس'] },
+  // Must precede Galaxy chocolate so "Samsung Galaxy" phones are not matched to it
+  { canonical: 'Samsung', aliases: ['samsung', 'سامسونج', 'سامسونغ'] },
+  { canonical: 'Galaxy', aliases: ['galaxy', 'جالكسي', 'جالاكسي', 'جلاكسي', 'flutes', 'فلوتس'] },
   { canonical: 'Nestlé', aliases: ['nestle', 'nestlé', 'نستله', 'نستلة', 'nescafe', 'نسكافيه', 'nesquik', 'نسكويك', 'nido', 'نيدو', 'kitkat', 'kit kat', 'كيت كات', 'cerelac', 'سيريلاك', 'pure life', 'بيور لايف', 'maggi', 'ماجي', 'crunch', 'كرانش'] },
   { canonical: 'Kinder', aliases: ['kinder', 'كيندر', 'كيندر بوينو'] },
   { canonical: 'Ferrero', aliases: ['ferrero', 'فيريرو', 'nutella', 'نوتيلا', 'rocher'] },
@@ -131,7 +133,24 @@ const BRAND_DICTIONARY = [
   { canonical: 'Colgate', aliases: ['colgate', 'كولجيت'] },
   { canonical: 'Sensodyne', aliases: ['sensodyne', 'سنسوداين'] },
   { canonical: 'Always', aliases: ['always', 'اولويز', 'أولويز'] },
-  { canonical: 'Carefree', aliases: ['carefree', 'كيرفري'] }
+  { canonical: 'Carefree', aliases: ['carefree', 'كيرفري'] },
+  { canonical: "L'Oréal", aliases: ["l'oreal", "l'oréal", 'loreal', 'لوريال'] },
+  { canonical: 'Maybelline', aliases: ['maybelline', 'ميبيلين', 'مايبيلين'] },
+  { canonical: 'Maxell', aliases: ['maxell', 'ماكسيل'] },
+  { canonical: 'Garnier', aliases: ['garnier', 'جارنييه', 'غارنييه'] },
+  { canonical: 'Vaseline', aliases: ['vaseline', 'فازلين'] },
+  { canonical: 'Oral-B', aliases: ['oral-b', 'oral b', 'اورال بي'] },
+  { canonical: 'Mr. Brown', aliases: ['mr. brown', 'mr brown', 'مستر براون'] },
+  { canonical: 'Braun', aliases: ['braun', 'براون'] },
+  { canonical: 'Philips', aliases: ['philips', 'فيليبس'] },
+  { canonical: 'Toshiba', aliases: ['toshiba', 'توشيبا'] },
+  { canonical: 'Tefal', aliases: ['tefal', 'تيفال'] },
+  { canonical: 'Anker', aliases: ['anker', 'انكر'] },
+  { canonical: 'Xiaomi', aliases: ['xiaomi', 'شاومي'] },
+  { canonical: 'LG', aliases: ['lg', 'ال جي'] },
+  { canonical: 'Eva', aliases: ['eva cosmetics', 'ايفا'] },
+  { canonical: 'CeraVe', aliases: ['cerave', 'سيرافي'] },
+  { canonical: 'La Roche-Posay', aliases: ['la roche-posay', 'la roche posay', 'لاروش بوزيه'] }
 ];
 
 /**
@@ -200,41 +219,37 @@ function normalizeTitle(t) {
   return s;
 }
 
+let compiledBrands = null;
+
 /**
- * Extracts brand name using Egyptian brand dictionary + fallback from first words
+ * Compiles one word-boundary regex per brand, once (extractBrand runs over the whole catalog).
+ */
+function getCompiledBrands() {
+  if (!compiledBrands) {
+    compiledBrands = BRAND_DICTIONARY.map(entry => {
+      const aliases = entry.aliases.map(normalizeTitle).filter(Boolean).map(escapeRegExp);
+      return {
+        canonical: entry.canonical,
+        regex: new RegExp(`(?<![\\p{L}\\p{N}])(?:${aliases.join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+      };
+    });
+  }
+  return compiledBrands;
+}
+
+/**
+ * Extracts brand name using Egyptian brand dictionary with strict word-boundary matching.
  */
 function extractBrand(t) {
   if (!t || typeof t !== 'string') return null;
 
-  const titleLower = t.toLowerCase();
-  const normalizedTitle = normalizeTitle(t);
+  // Unify typographic apostrophes and the Arabic letter ve (ڤ) for matching only
+  const normalizedTitle = normalizeTitle(t.replace(/[’‘]/g, "'").replace(/ڤ/g, 'ف'));
+  if (!normalizedTitle) return null;
 
-  // 1. Search brand dictionary for exact alias match
-  for (const entry of BRAND_DICTIONARY) {
-    for (const alias of entry.aliases) {
-      const aliasNorm = normalizeTitle(alias);
-      // Word boundary match in title
-      const wordMatch = new RegExp(`(^|[\\s\\-_/])${escapeRegExp(aliasNorm)}([\\s\\-_/]|$)`, 'i');
-      if (wordMatch.test(normalizedTitle) || titleLower.includes(alias.toLowerCase())) {
-        return entry.canonical;
-      }
-    }
-  }
-
-  // 2. Fallback: inspect the first 1-2 words if they form a plausible brand
-  const words = t.trim().split(/\s+/);
-  if (words.length > 0) {
-    const firstWord = words[0].replace(/[^\w\u0600-\u06FF]/g, '');
-    // If first word is not a common generic product descriptor
-    const genericWords = new Set([
-      'حليب', 'لبن', 'جبن', 'جبنة', 'زبادي', 'شاي', 'قهوة', 'مكرونة', 'ارز', 'زيت',
-      'سمن', 'صلصة', 'عصير', 'ماء', 'مياه', 'مسحوق', 'صابون', 'شامبو', 'مناديل',
-      'milk', 'cheese', 'tea', 'coffee', 'pasta', 'rice', 'oil', 'water', 'juice'
-    ]);
-    if (firstWord && !genericWords.has(firstWord.toLowerCase()) && firstWord.length >= 3) {
-      // Capitalize first letter
-      return firstWord.charAt(0).toUpperCase() + firstWord.slice(1);
-    }
+  // Search brand dictionary for word-boundary alias match (Arabic & English)
+  for (const { canonical, regex } of getCompiledBrands()) {
+    if (regex.test(normalizedTitle)) return canonical;
   }
 
   return null;

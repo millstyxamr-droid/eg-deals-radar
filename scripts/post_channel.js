@@ -98,8 +98,8 @@ async function main() {
     const item = pendingPosts[i];
 
     // Hard gate: never publish an unverified deal unless transitional mode is enabled
-    // in config.json (while 7-day / 5-snapshot history is still being collected).
-    if (!isPublishableDeal(item, { allowTransitional, minDiscountPct })) {
+    // in config.json (while 4-day / 5-snapshot history is still being collected).
+    if (!isPublishableDeal(item, { allowTransitional, minDiscountPct, requireTitle: true })) {
       skippedCount++;
       console.log(`[post_channel] SKIP ${item.asin}: not a verified deal (is_real_deal=${item.is_real_deal}, confidence=${item.confidence}, historical_discount=${item.historical_discount_pct}, advertised=${item.advertised_discount_pct}).`);
       if (!isDryRun) {

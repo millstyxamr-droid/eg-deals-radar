@@ -50,7 +50,7 @@ function toArabicNumerals(num) {
 
 // Comprehensive unit lists for bilingual regex
 const SOLIDS_UNITS = 'كيلوجرامات|كيلوغرامات|كيلوجرام|كيلوغرام|كيلو|كغم|كجم|كغ|kilograms|kilogram|kilos|kilo|kgs|kg|جرامات|غرامات|جرام|غرام|جم|غ|grams|gram|gms|gm|g';
-const LIQUIDS_UNITS = 'مليلتر|مليليتر|لترات|لترا|لتر|litres|litre|liters|liter|l|ملم|ملل|مل|millilitres|millilitre|milliliters|milliliter|mls|ml';
+const LIQUIDS_UNITS = 'مليلتر|مليليتر|لترات|لترا|لتر|litres|litre|liters|liter|l|ملل|مل|millilitres|millilitre|milliliters|milliliter|mls|ml';
 const COUNT_UNITS = 'كبسولات|كبسولة|زجاجات|زجاجة|أكياس|اكياس|أظرف|حبات|أقراص|بكرات|قطعة|قطع|حبة|كيس|ظرف|علبة|علب|قرص|رول|بكرة|capsules|capsule|bottles|bottle|tablets|tablet|sachets|sachet|pieces|piece|items|item|rolls|roll|cans|can|bags|bag|pcs';
 const ALL_UNITS = `${SOLIDS_UNITS}|${LIQUIDS_UNITS}|${COUNT_UNITS}`;
 
@@ -173,7 +173,7 @@ function canonicalUnit(rawUnit) {
   if (['لتر', 'لترا', 'لترات', 'l', 'liter', 'liters', 'litre', 'litres'].includes(u)) {
     return 'لتر';
   }
-  if (['مل', 'ملم', 'ملل', 'مليلتر', 'مليليتر', 'ml', 'mls', 'milli', 'milliliter', 'milliliters', 'millilitre', 'millilitres'].includes(u)) {
+  if (['مل', 'ملل', 'مليلتر', 'مليليتر', 'ml', 'mls', 'milli', 'milliliter', 'milliliters', 'millilitre', 'millilitres'].includes(u)) {
     return 'مل';
   }
 
@@ -235,7 +235,7 @@ function calculateUnitPrice(price, sizeInfo) {
     };
   }
 
-  if (['مل', 'ملم', 'ml'].includes(u)) {
+  if (['مل', 'ml'].includes(u)) {
     const totalLiters = (weight_value / 1000) * count;
     if (totalLiters <= 0) return null;
     return {
@@ -371,7 +371,7 @@ function getPriceStats(asin, days = null, dbInstance = null, source = null) {
  * typical_price = median (90-day window)
  * historical_discount_pct = round((typical_price - price) / typical_price * 100)
  * is_real_deal = price <= fair_price AND price < typical_price * 0.95 AND days_observed >= 4 AND count >= 5
- * confidence: 'high' if days_observed>=30 & count>=20, 'medium' if >=7/5, 'low' otherwise
+ * confidence: 'high' if days_observed>=30 & count>=20, 'medium' if >=4/5, 'low' otherwise
  * all_time_low = price <= min (all time)
  */
 function classifyDeal({ price, oldPriceNum = null, stats90, statsAllTime }) {

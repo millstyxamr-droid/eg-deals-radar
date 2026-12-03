@@ -30,6 +30,7 @@ const { sendPostToChannel, validateProductImage, sleep } = require('../src/teleg
 const { analyzeDeals } = require('../deals_tracker');
 const { checkAndSendAlerts } = require('../src/alerts');
 const { scrapeFullStore } = require('../full_store_scraper');
+const { startBotSupervisor } = require('../src/bot_supervisor');
 
 const DEFAULT_RADAR_SETTINGS = {
   fast_scan_min_minutes: 2,
@@ -343,7 +344,8 @@ function startHealthServer(state, port = process.env.PORT || 7860) {
         lastFastScanAt: state.lastFastScanAt,
         lastFullCrawlAt: state.lastFullCrawlAt,
         lastPostAt: state.lastPostAt,
-        postsToday: state.postsToday
+        postsToday: state.postsToday,
+        bot: state.bot ? { status: state.bot.status, restarts: state.bot.restarts } : null
       }));
       return;
     }
@@ -391,10 +393,14 @@ async function main() {
 
   const healthServer = startHealthServer(state);
 
+  // Interactive Telegram bot shares this container (and its database)
+  if (!isDryRun) state.bot = startBotSupervisor();
+
   const shutdown = async () => {
     if (state.stopping) return;
     state.stopping = true;
     console.log('\n[radar] Shutting down gracefully...');
+    if (state.bot) state.bot.stop();
     try { healthServer.close(); } catch (e) {}
     try {
       const { closeBrowser } = require('../src/screenshot_card');

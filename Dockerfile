@@ -17,6 +17,8 @@ RUN mkdir -p data
 
 ENV NODE_ENV=production
 ENV PORT=7860
+# Run the interactive Telegram bot alongside the radar
+ENV RUN_BOT=true
 
 EXPOSE 7860
 

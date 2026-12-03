@@ -22,6 +22,13 @@ function startBotSupervisor(options = {}) {
     return state;
   }
 
+  // Private bot: bot.js treats an empty whitelist as "open to everyone", so fail closed here.
+  if (!String(env.ALLOWED_CHAT_IDS || '').split(',').some(id => id.trim())) {
+    console.warn('[bot-supervisor] ALLOWED_CHAT_IDS is empty. Private bot not started.');
+    state.status = 'missing_whitelist';
+    return state;
+  }
+
   const script = options.script || path.join(__dirname, '..', 'bot.js');
   const minDelay = options.minDelayMs || MIN_DELAY_MS;
   let delay = minDelay;

@@ -13,7 +13,7 @@ const { withAffiliate, getAffiliateTag } = require('./affiliate');
 function getSiteBaseUrl() {
   const raw = process.env.SITE_BASE_URL
     || (config.userSettings && config.userSettings.site_base_url)
-    || 'https://millstyxamr-droid.github.io/amazon-deals-radar/';
+    || 'https://millstyxamr-droid.github.io/eg-deals-radar/';
   return raw.replace(/\/+$/, '') + '/';
 }
 

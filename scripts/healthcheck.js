@@ -41,7 +41,7 @@ function runHealthcheck() {
   try {
     snapshots24h = db.prepare(`
       SELECT count(*) as count FROM price_snapshots
-      WHERE scraped_at >= datetime('now', '-24 hours')
+      WHERE datetime(scraped_at) >= datetime('now', '-24 hours')
     `).get().count;
   } catch (err) {
     console.warn(`[-] Warning: Could not query 24h snapshots: ${err.message}`);

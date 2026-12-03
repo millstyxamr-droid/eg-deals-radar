@@ -231,10 +231,13 @@ describe('Telegram Module & Bot Tests', () => {
   test('Affiliate URL builder appends tag correctly', () => {
     process.env.AMAZON_AFFILIATE_TAG = 'mydeals-21';
     const url1 = alerts.buildAffiliateUrl('https://www.amazon.eg/dp/B0D4B1S9G3', 'B0D4B1S9G3');
-    assert.strictEqual(url1, 'https://www.amazon.eg/dp/B0D4B1S9G3?tag=mydeals-21');
+    assert.strictEqual(url1.includes('tag=mydeals-21'), true);
+    assert.strictEqual(url1.includes('utm_campaign=alerts'), true);
 
     const url2 = alerts.buildAffiliateUrl('https://www.amazon.eg/dp/B0D4B1S9G3?qcbrand=sAuWWBROaG', 'B0D4B1S9G3');
-    assert.strictEqual(url2, 'https://www.amazon.eg/dp/B0D4B1S9G3?qcbrand=sAuWWBROaG&tag=mydeals-21');
+    assert.strictEqual(url2.includes('qcbrand=sAuWWBROaG'), true);
+    assert.strictEqual(url2.includes('tag=mydeals-21'), true);
+    assert.strictEqual(url2.includes('utm_campaign=alerts'), true);
     delete process.env.AMAZON_AFFILIATE_TAG;
   });
 

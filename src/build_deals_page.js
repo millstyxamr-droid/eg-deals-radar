@@ -7,7 +7,15 @@
 const fs = require('fs');
 const path = require('path');
 const repo = require('./repo');
+const config = require('./config');
 const { withAffiliate, getAffiliateTag } = require('./affiliate');
+
+function getSiteBaseUrl() {
+  const raw = process.env.SITE_BASE_URL
+    || (config.userSettings && config.userSettings.site_base_url)
+    || 'https://millstyxamr-droid.github.io/amazon-deals-radar/';
+  return raw.replace(/\/+$/, '') + '/';
+}
 
 /**
  * Escapes HTML entities to prevent XSS
@@ -80,6 +88,39 @@ function buildDealsPage(options = {}) {
     return (a.currentPriceNum || 0) - (b.currentPriceNum || 0);
   });
 
+  // Transitional mode fallback when 0 verified deals exist and config allows transitional deals
+  const allowTransitional = Boolean(
+    config.userSettings &&
+    config.userSettings.deals_filter &&
+    config.userSettings.deals_filter.allow_transitional_deals === true
+  );
+  const minDiscountPct = config.minDiscountPct || 25;
+
+  let isTransitionalMode = false;
+  let displayDeals = qualifiedDeals;
+
+  if (qualifiedDeals.length === 0 && allowTransitional && !options.strictOnly) {
+    const transitionalDeals = allProducts.filter(p => {
+      if (!p.imgSrc || typeof p.imgSrc !== 'string' || !p.imgSrc.trim()) return false;
+      if (p.currentPriceNum === null || p.currentPriceNum === undefined || p.currentPriceNum <= 0) return false;
+      if (!p.oldPriceNum || p.oldPriceNum <= p.currentPriceNum) return false;
+      const advDisc = p.advertised_discount_pct !== null && p.advertised_discount_pct !== undefined ? p.advertised_discount_pct : 0;
+      return advDisc >= minDiscountPct;
+    });
+
+    transitionalDeals.sort((a, b) => {
+      const discA = a.advertised_discount_pct || 0;
+      const discB = b.advertised_discount_pct || 0;
+      if (discB !== discA) return discB - discA;
+      return (a.currentPriceNum || 0) - (b.currentPriceNum || 0);
+    });
+
+    if (transitionalDeals.length > 0) {
+      isTransitionalMode = true;
+      displayDeals = transitionalDeals;
+    }
+  }
+
   // Calculate high-level metrics for Hero and filters
   const { arabicDate, arabicTime } = formatArabicDate(new Date());
   const categoriesMap = new Map();
@@ -87,27 +128,28 @@ function buildDealsPage(options = {}) {
   let allTimeLowCount = 0;
   let withUnitPriceCount = 0;
 
-  for (const deal of qualifiedDeals) {
+  for (const deal of displayDeals) {
     const catName = deal.category || 'أخرى';
     categoriesMap.set(catName, (categoriesMap.get(catName) || 0) + 1);
     if (deal.currentPriceNum > maxPrice) maxPrice = Math.ceil(deal.currentPriceNum);
-    if (deal.all_time_low) allTimeLowCount++;
+    if (!isTransitionalMode && deal.all_time_low) allTimeLowCount++;
     if (deal.unit_price && deal.unit_price_unit) withUnitPriceCount++;
   }
 
   const categories = Array.from(categoriesMap.entries()).sort((a, b) => b[1] - a[1]);
 
   const affiliateTag = getAffiliateTag();
-  const heroOgImage = qualifiedDeals.length > 0 ? qualifiedDeals[0].imgSrc : 'https://m.media-amazon.com/images/G/42/AmazonTez/homepage.jpg';
+  const siteBaseUrl = getSiteBaseUrl();
+  const heroOgImage = displayDeals.length > 0 ? displayDeals[0].imgSrc : 'https://m.media-amazon.com/images/G/42/AmazonTez/homepage.jpg';
 
   // JSON-LD ItemList for SEO
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
     name: `أفضل عروض أمازون مصر اليوم — ${arabicDate}`,
-    description: `عروض وتخفيضات أمازون مصر (Amazon Egypt Tez). تم فحص الأسعار بمقارنة السعر بمتوسط 90 يوماً وسعر الوحدة.`,
-    numberOfItems: qualifiedDeals.length,
-    itemListElement: qualifiedDeals.slice(0, 50).map((deal, index) => ({
+    description: `عروض وتخفيضات أمازون مصر (Amazon Egypt Tez).${isTransitionalMode ? ' خصومات معلنة قيد المراقبة.' : ' تم فحص الأسعار بمقارنة السعر بمتوسط 90 يوماً وسعر الوحدة.'}`,
+    numberOfItems: displayDeals.length,
+    itemListElement: displayDeals.slice(0, 50).map((deal, index) => ({
       '@type': 'ListItem',
       position: index + 1,
       item: {
@@ -127,7 +169,7 @@ function buildDealsPage(options = {}) {
   };
 
   // Render product cards
-  const cardsHtml = qualifiedDeals.map(deal => {
+  const cardsHtml = displayDeals.map(deal => {
     const affiliateUrl = withAffiliate(deal.productUrl, 'deals_page', affiliateTag);
     const hasUnitPrice = Boolean(deal.unit_price && deal.unit_price_unit);
     const unitPriceDisplay = deal.unit_price_formatted && deal.unit_price_formatted !== '—'
@@ -137,10 +179,17 @@ function buildDealsPage(options = {}) {
     const historicalDiscount = deal.historical_discount_pct !== null && deal.historical_discount_pct !== undefined
       ? deal.historical_discount_pct
       : 0;
+    const advertisedDiscount = deal.advertised_discount_pct !== null && deal.advertised_discount_pct !== undefined
+      ? Math.round(deal.advertised_discount_pct)
+      : 0;
+    const effectiveDiscount = isTransitionalMode ? advertisedDiscount : historicalDiscount;
 
     const typicalPriceDisplay = deal.typical_price !== null && deal.typical_price !== undefined
       ? `${deal.typical_price.toFixed(2)} ج.م`
       : '—';
+    const oldPriceDisplay = deal.oldPriceNum && deal.oldPriceNum > deal.currentPriceNum
+      ? `${deal.oldPriceNum.toFixed(2)} ج.م`
+      : null;
 
     const store = deal.store || 'amazon';
     const isJumia = store === 'jumia';
@@ -153,18 +202,20 @@ function buildDealsPage(options = {}) {
         data-brand="${escapeHtml(deal.brand || '')}"
         data-price="${deal.currentPriceNum}"
         data-typical-price="${deal.typical_price || 0}"
-        data-discount="${historicalDiscount}"
-        data-all-time-low="${deal.all_time_low ? '1' : '0'}"
+        data-discount="${effectiveDiscount}"
+        data-all-time-low="${!isTransitionalMode && deal.all_time_low ? '1' : '0'}"
         data-has-unit-price="${hasUnitPrice ? '1' : '0'}"
-        data-unit-price="${deal.unit_price || 999999}">
+        data-unit-price="${deal.unit_price || 999999}"${isTransitionalMode ? '\n        data-deal-mode="transitional"' : ''}>
         
         <div class="card-media">
           <img src="${escapeHtml(deal.imgSrc)}" alt="${escapeHtml(deal.title)}" loading="lazy" width="220" height="220" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'220\\' height=\\'220\\' viewBox=\\'0 0 220 220\\'><rect fill=\\'%23e2e8f0\\' width=\\'220\\' height=\\'220\\'/><text fill=\\'%2394a3b8\\' font-family=\\'sans-serif\\' font-size=\\'14\\' x=\\'50%\\' y=\\'50%\\' text-anchor=\\'middle\\'>صورة غير متاحة</text></svg>'">
           <div class="card-badges">
             ${isJumia ? '<span class="badge badge-jumia">🛍️ جوميا مصر</span>' : '<span class="badge badge-amazon">🛒 أمازون مصر</span>'}
-            ${deal.all_time_low ? '<span class="badge badge-atl">🔥 أقل سعر تاريخي</span>' : ''}
-            ${historicalDiscount > 0 ? `<span class="badge badge-discount">-${historicalDiscount}% خصم حقيقي</span>` : ''}
-            ${deal.is_real_deal && !deal.all_time_low && historicalDiscount <= 0 ? '<span class="badge badge-real">عرض حقيقي</span>' : ''}
+            ${isTransitionalMode ? '<span class="badge badge-real">خصم معلن (فترة المراقبة)</span>' : ''}
+            ${!isTransitionalMode && deal.all_time_low ? '<span class="badge badge-atl">🔥 أقل سعر تاريخي</span>' : ''}
+            ${!isTransitionalMode && historicalDiscount > 0 ? `<span class="badge badge-discount">-${historicalDiscount}% خصم حقيقي</span>` : ''}
+            ${isTransitionalMode && advertisedDiscount > 0 ? `<span class="badge badge-discount">-${advertisedDiscount}% خصم معلن</span>` : ''}
+            ${!isTransitionalMode && deal.is_real_deal && !deal.all_time_low && historicalDiscount <= 0 ? '<span class="badge badge-real">عرض حقيقي</span>' : ''}
           </div>
         </div>
 
@@ -178,11 +229,15 @@ function buildDealsPage(options = {}) {
           <div class="card-pricing">
             <div class="price-row">
               <span class="price-current">${deal.currentPriceNum.toFixed(2)} <small>ج.م</small></span>
-              ${deal.typical_price && deal.typical_price > deal.currentPriceNum ? `
+              ${!isTransitionalMode && deal.typical_price && deal.typical_price > deal.currentPriceNum ? `
                 <span class="price-typical" title="متوسط سعر المنتج في آخر 90 يوماً">
                   المعتاد: <s>${typicalPriceDisplay}</s>
                 </span>
-              ` : ''}
+              ` : (isTransitionalMode && oldPriceDisplay ? `
+                <span class="price-typical" title="السعر المعلن قبل الخصم">
+                  قبل الخصم: <s>${oldPriceDisplay}</s>
+                </span>
+              ` : '')}
             </div>
 
             ${hasUnitPrice ? `
@@ -219,13 +274,13 @@ function buildDealsPage(options = {}) {
   <meta name="description" content="تصفح أفضل عروض وتخفيضات أمازون مصر الحقيقية اليوم (${arabicDate}). كشف الخصومات الحقيقية بمقارنة الأسعار بمتوسط 90 يوماً وسعر الوحدة وأقل سعر تاريخي.">
   <meta name="keywords" content="عروض امازون مصر, تخفيضات امازون, amazon eg deals, كود خصم امازون, عروض تيز, اسعار امازون اليوم">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://deals.amazoneg.example.com/">
+  <link rel="canonical" href="${escapeHtml(siteBaseUrl)}">
 
   <!-- OpenGraph & Social Cards -->
   <meta property="og:type" content="website">
   <meta property="og:locale" content="ar_EG">
   <meta property="og:title" content="أفضل عروض وتخفيضات أمازون مصر اليوم — ${arabicDate}">
-  <meta property="og:description" content="${qualifiedDeals.length} عرض حقيقي تم التحقق منه تاريخياً على أمازون مصر. مقارنة السعر بالمتوسط الفعلي وسعر الوحدة.">
+  <meta property="og:description" content="${displayDeals.length} عرض ${isTransitionalMode ? 'معلن (فترة المراقبة التاريخية)' : 'حقيقي تم التحقق منه تاريخياً'} على أمازون مصر.${isTransitionalMode ? '' : ' مقارنة السعر بالمتوسط الفعلي وسعر الوحدة.'}">
   <meta property="og:image" content="${escapeHtml(heroOgImage)}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="عروض أمازون مصر الحقيقية — ${arabicDate}">
@@ -895,7 +950,7 @@ function buildDealsPage(options = {}) {
 
       <div class="filters-actions">
         <div class="results-count">
-          يتم عرض <span id="visibleCount">${qualifiedDeals.length}</span> من أصل <span>${qualifiedDeals.length}</span> عرض
+          يتم عرض <span id="visibleCount">${displayDeals.length}</span> من أصل <span>${displayDeals.length}</span> عرض
         </div>
         <button type="button" id="btnResetFilters" class="btn-reset">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
@@ -904,16 +959,22 @@ function buildDealsPage(options = {}) {
       </div>
     </section>
 
+    ${isTransitionalMode ? `
+    <div class="transitional-banner" role="status" style="background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; padding: 14px 18px; border-radius: 12px; margin-bottom: 20px; font-size: 0.92rem; line-height: 1.6;">
+      <strong>⏳ تنبيه فترة المراقبة التاريخية:</strong> جاري حالياً تجميع بيانات الأسعار التاريخية (4 أيام / 5 لقطات سعرية). العروض المعروضة أدناه هي <strong>عروض بخصم معلن</strong> حسب السعر قبل الخصم المعلن من المتجر ولم يتم التحقق منها تاريخياً بعد، وسيتم ترقيتها لعروض موثقة تاريخياً فور اكتمال البيانات.
+    </div>
+    ` : ''}
+
     <!-- Deals Grid -->
-    <div id="dealsGrid" class="deals-grid">
+    <div id="dealsGrid" class="deals-grid"${isTransitionalMode ? ' data-deal-mode="transitional"' : ''}>
       ${cardsHtml}
 
       <!-- Empty state: distinct copy for "no verified deals yet" vs "filters matched nothing" -->
       <div id="emptyState" class="empty-state">
         <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        ${qualifiedDeals.length === 0 ? `
+        ${displayDeals.length === 0 ? `
         <h3>⏳ لسه بنجمع بيانات الأسعار</h3>
-        <p>مفيش عروض مؤكدة قبل مرور 7 أيام و5 لقطات سعرية حقيقية لكل منتج. بنراقب الأسعار كل 6 ساعات — ارجع قريب.</p>
+        <p>مفيش عروض مؤكدة قبل مرور 4 أيام و5 لقطات سعرية حقيقية لكل منتج. بنراقب الأسعار على مدار الساعة — ارجع قريب.</p>
         ` : `
         <h3>لا توجد عروض مطابقة للفلاتر المختارة</h3>
         <p>جرب تقليل الفلاتر أو إعادة ضبط البحث لعرض المزيد من المنتجات.</p>
@@ -1100,11 +1161,12 @@ function buildDealsPage(options = {}) {
   const sizeKb = (sizeBytes / 1024).toFixed(1);
   const duration = Date.now() - startTime;
 
-  console.log(`[✔] Generated ${outputPath} (${sizeKb} KB, ${qualifiedDeals.length} deals in ${duration}ms)`);
+  console.log(`[✔] Generated ${outputPath} (${sizeKb} KB, ${displayDeals.length} deals${isTransitionalMode ? ' [transitional]' : ''} in ${duration}ms)`);
 
   return {
     outputPath,
-    totalDeals: qualifiedDeals.length,
+    totalDeals: displayDeals.length,
+    isTransitionalMode,
     sizeBytes,
     sizeKb,
     durationMs: duration

@@ -6,6 +6,7 @@ const {
   buildInlineKeyboard,
   categoryToHashtag,
   buildCairoScheduleSlots,
+  hasValidTitle,
   isPublishableDeal,
   CAIRO_HOURS
 } = require('../src/channel_post');
@@ -372,5 +373,32 @@ describe('Telegram Channel Post & Queue Tests', () => {
     assert.strictEqual(categoryToHashtag('بقالة / معلبات'), 'بقالة_معلبات');
     assert.strictEqual(categoryToHashtag('Dairy & Cheese'), 'Dairy_Cheese');
     assert.strictEqual(categoryToHashtag(''), 'عروض');
+  });
+
+  test('Nameless or garbage-title products are blocked from publishing and titles are HTML-escaped', () => {
+    assert.strictEqual(hasValidTitle(''), false);
+    assert.strictEqual(hasValidTitle('   '), false);
+    assert.strictEqual(hasValidTitle(null), false);
+    assert.strictEqual(hasValidTitle('EGP 199'), false);
+    assert.strictEqual(hasValidTitle('بدون اسم'), false);
+    assert.strictEqual(hasValidTitle('حليب جهينة 1 لتر'), true);
+
+    const base = {
+      is_real_deal: 1,
+      confidence: 'high',
+      historical_discount_pct: 30
+    };
+    assert.strictEqual(isPublishableDeal({ ...base, title: '' }), false);
+    assert.strictEqual(isPublishableDeal({ ...base, title: 'EGP 199' }), false);
+    assert.strictEqual(isPublishableDeal({ ...base, title: 'حليب جهينة 1 لتر' }), true);
+
+    const post = buildPostContent({
+      ...base,
+      asin: 'B0TESTHTML1',
+      title: 'شوكولاتة <عرض> & توفير 100 جم',
+      current_price: 50,
+      product_url: 'https://www.amazon.eg/dp/B0TESTHTML1'
+    }, '2026-12-02_12:00');
+    assert.ok(post.includes('شوكولاتة &lt;عرض&gt; &amp; توفير 100 جم'), 'Title HTML special characters must be escaped');
   });
 });

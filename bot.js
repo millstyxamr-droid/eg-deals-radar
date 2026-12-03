@@ -156,13 +156,20 @@ async function handleMessage(msg) {
       return;
     }
 
+    // Lookup product in DB (watchlist.asin is a foreign key to products)
+    const product = db.prepare('SELECT * FROM products WHERE asin = ?').get(asin);
+    if (!product) {
+      await telegram.sendMessage(
+        chatId,
+        `⚠️ <b>المنتج <code>${asin}</code> غير موجود في الكتالوج حتى الآن.</b>\nجرّب مرة أخرى بعد أن يرصده الرادار.`
+      );
+      return;
+    }
+
     // Add to DB watchlist
     repo.addToWatchlist({ chatId, asin, targetPrice });
-
-    // Lookup product in DB
-    const product = db.prepare('SELECT * FROM products WHERE asin = ?').get(asin);
     const snap = repo.getLatestSnapshot(asin);
-    const currentPrice = snap ? snap.price : (product ? product.unit_price : null);
+    const currentPrice = snap ? snap.price : null;
 
     const title = product ? product.title : `منتج أمازون (${asin})`;
     const unitPriceFormatted = product ? pricing.formatUnitPrice(product.unit_price, product.unit_price_unit) : '—';
@@ -360,7 +367,12 @@ async function startBot() {
       if (updates && updates.ok && Array.isArray(updates.result)) {
         for (const u of updates.result) {
           offset = u.update_id + 1;
-          await handleUpdate(u);
+          try {
+            await handleUpdate(u);
+          } catch (err) {
+            // One bad update must not drop the rest of the batch
+            console.error(`[Bot] Failed to handle update ${u.update_id}:`, err.message);
+          }
         }
       }
     } catch (err) {

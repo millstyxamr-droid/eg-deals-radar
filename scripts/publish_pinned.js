@@ -1,21 +1,26 @@
 #!/usr/bin/env node
 require('../src/config');
 const telegram = require('../src/telegram');
+const { withAffiliate } = require('../src/affiliate');
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const chatId = process.env.TELEGRAM_CHANNEL_ID;
+
+function pinnedLink(url) {
+  return withAffiliate(url, 'pinned_directory').replace(/&/g, '&amp;');
+}
 
 const pinnedText = `📢 <b>دليلك الشامل لتوفير مصاريف البيت والسوبرماركت على أمازون مصر</b> 🛒🇪🇬
 
 أهلاً بكم في <b>رادار عروض أمازون مصر</b>!
-هنا بنفحص أسعار آلاف المنتجات كل 6 ساعات، ونكشف الخصومات الحقيقية ونستبعد أي خصم وهمي، عشان تشتري بأرخص سعر حقيقي.
+هنا بنفحص أسعار آلاف المنتجات على مدار الساعة 24/7، ونكشف الخصومات الحقيقية ونستبعد أي خصم وهمي، عشان تشتري بأرخص سعر حقيقي.
 
 ══════════════════════
 📌 <b>روابط الأقسام والتخفيضات المباشرة:</b>
-🛒 <a href="https://www.amazon.eg/b?node=21863836031&amp;tag=egdealsradar-21">قسم السوبرماركت والبقالة (Amazon Now)</a>
-🧼 <a href="https://www.amazon.eg/b?node=21863842031&amp;tag=egdealsradar-21">المنظفات ومستلزمات العناية بالمنزل</a>
-👶 <a href="https://www.amazon.eg/b?node=21863841031&amp;tag=egdealsradar-21">حفاضات ومستلزمات الأطفال</a>
-☕ <a href="https://www.amazon.eg/b?node=21863846031&amp;tag=egdealsradar-21">الشاي والقهوة والمشروبات</a>
-🍳 <a href="https://www.amazon.eg/b?node=21863849031&amp;tag=egdealsradar-21">أجهزة المطبخ والمنزل</a>
+🛒 <a href="${pinnedLink('https://www.amazon.eg/b?node=21863836031')}">قسم السوبرماركت والبقالة (Amazon Now)</a>
+🧼 <a href="${pinnedLink('https://www.amazon.eg/b?node=21863842031')}">المنظفات ومستلزمات العناية بالمنزل</a>
+👶 <a href="${pinnedLink('https://www.amazon.eg/b?node=21863841031')}">حفاضات ومستلزمات الأطفال</a>
+☕ <a href="${pinnedLink('https://www.amazon.eg/b?node=21863846031')}">الشاي والقهوة والمشروبات</a>
+🍳 <a href="${pinnedLink('https://www.amazon.eg/b?node=21863849031')}">أجهزة المطبخ والمنزل</a>
 
 ══════════════════════
 💡 <b>قواعد التسوق الذكي معنا:</b>

@@ -10,7 +10,21 @@ const db = require('./db');
 const repo = require('./repo');
 const config = require('./config');
 const { withAffiliate } = require('./affiliate');
-const { validateProductImage } = require('./telegram');
+const { validateProductImage, escapeHtml } = require('./telegram');
+
+/**
+ * Validates that a product title is present, meaningful, and not a price/placeholder string.
+ */
+function hasValidTitle(title) {
+  if (!title || typeof title !== 'string') return false;
+  const cleaned = title.trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 5) return false;
+  if (/^(unknown|n\/a|none|null|amazon(\.eg)?|product|بدون اسم|غير متوفر)$/i.test(cleaned)) return false;
+  // Strip currency words, then require at least one actual letter
+  const withoutCurrency = cleaned.replace(/(?<!\p{L})(EGP|ج\.م|جنيه|LE|SAR)(?!\p{L})/giu, '');
+  if (!/\p{L}/u.test(withoutCurrency)) return false;
+  return true;
+}
 
 // Cairo publishing hours: 9,11,13,15,17,19,21,23 + peak hours (12, 14, 18, 20, 22) -> 13 slots
 const CAIRO_HOURS = [9, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23];
@@ -43,6 +57,20 @@ function getCairoDateString(date = new Date()) {
 }
 
 /**
+ * UTC offset of Cairo on a given date/hour, e.g. "+02:00" (or "+03:00" during DST)
+ */
+function getCairoUtcOffset(dateStr, hourStr) {
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Cairo', timeZoneName: 'longOffset' })
+      .formatToParts(new Date(`${dateStr}T${hourStr}:00:00+02:00`))
+      .find(p => p.type === 'timeZoneName');
+    const m = part && part.value.match(/[+-]\d{2}:\d{2}/);
+    if (m) return m[0];
+  } catch (e) {}
+  return '+02:00';
+}
+
+/**
  * Build Cairo schedule time slots for a specific date
  * Returns array of { slot: string, scheduled_at: string, hour: number }
  */
@@ -51,8 +79,7 @@ function buildCairoScheduleSlots(dateStr = getCairoDateString(), customHours = n
   return hours.map(hour => {
     const hourStr = String(hour).padStart(2, '0');
     const slot = `${dateStr}_${hourStr}:00`;
-    // Scheduled time with Cairo UTC+02:00 offset
-    const scheduled_at = `${dateStr}T${hourStr}:00:00+02:00`;
+    const scheduled_at = `${dateStr}T${hourStr}:00:00${getCairoUtcOffset(dateStr, hourStr)}`;
     return {
       slot,
       scheduled_at,
@@ -111,7 +138,7 @@ function buildInlineKeyboard(product, slot = 'channel', options = {}) {
   ];
 
   const row2 = [];
-  if (botUsername && product.asin) {
+  if (botUsername && product.asin && source !== 'jumia') {
     row2.push({
       text: '🎯 تتبع العرض',
       url: `https://t.me/${botUsername}?start=track_${product.asin}`
@@ -133,7 +160,7 @@ function buildInlineKeyboard(product, slot = 'channel', options = {}) {
  * Rules:
  * - No fake exaggeration.
  * - "أرخص سعر" is strictly forbidden UNLESS all_time_low === 1 AND a verified
- *   historical discount exists (i.e. at least 7 days / 5 snapshots of real data).
+ *   historical discount exists (i.e. at least 4 days / 5 snapshots of real data).
  * - Amazon's advertised discount is labelled as such and never described as the
  *   product's "usual price".
  */
@@ -149,8 +176,9 @@ function buildPostContent(product, slot = 'channel', options = {}) {
     product.all_time_low === 1 || (!isNaN(historicalDiscount) && historicalDiscount >= 30)
   );
   const urgencyHeader = isUrgent ? '🔥 الحق 🔥' : '⚡ عرض ⚡';
-  const title = (product.title || '').trim().replace(/\s+/g, ' ');
-  const stockNote = (product.stock_note || product.stockNote || '').trim();
+  const rawTitle = (product.title || '').trim().replace(/\s+/g, ' ');
+  const title = escapeHtml(rawTitle);
+  const stockNote = escapeHtml((product.stock_note || product.stockNote || '').trim());
   const stockSuffix = stockNote ? ` (⚠️ ${stockNote})` : '';
 
   lines.push(urgencyHeader);
@@ -161,7 +189,7 @@ function buildPostContent(product, slot = 'channel', options = {}) {
   if (product.all_time_low === 1 && hasVerifiedHistory) {
     lines.push(`📉 أرخص سعر اتسجل للمنتج ده!`);
   } else if (!hasVerifiedHistory) {
-    lines.push(`🔎 السعر تحت التتبع (بيانات أولية — لسه بنجمع تاريخ السعر 7 أيام)`);
+    lines.push(`🔎 السعر تحت التتبع (بيانات أولية — لسه بنجمع تاريخ السعر 4 أيام)`);
   }
 
   // 2. Price line: current price, list price (if higher), and discount vs typical price
@@ -272,7 +300,7 @@ function buildPostContent(product, slot = 'channel', options = {}) {
  * Hard safety gate for publishing.
  *
  * The project rule: never publish a "deal" before a product has at least
- * 7 days / 5 real snapshots of history. `deals_scores.is_real_deal` is only 1
+ * 4 days / 5 real snapshots of history. `deals_scores.is_real_deal` is only 1
  * when those thresholds are met, so anything else must never be sent to the
  * channel — regardless of how attractive Amazon's advertised discount looks.
  *
@@ -280,6 +308,10 @@ function buildPostContent(product, slot = 'channel', options = {}) {
  */
 function isPublishableDeal(item, options = {}) {
   if (!item) return false;
+
+  if ((Object.prototype.hasOwnProperty.call(item, 'title') || options.requireTitle) && !hasValidTitle(item.title)) {
+    return false;
+  }
 
   const confidence = String(item.confidence || '').toLowerCase();
   const hasVerifiedConfidence = confidence === 'high' || confidence === 'medium';
@@ -292,7 +324,7 @@ function isPublishableDeal(item, options = {}) {
     return true;
   }
 
-  // Transitional mode (while collecting 7-day / 5-snapshot history):
+  // Transitional mode (while collecting 4-day / 5-snapshot history):
   // allow products with a real advertised strike-through discount >= minDiscountPct.
   if (options.allowTransitional) {
     const minDiscountPct = options.minDiscountPct !== undefined ? Number(options.minDiscountPct) : 25;
@@ -331,10 +363,12 @@ function selectCandidateDeals(options = {}) {
   const dateStr = options.dateStr || getCairoDateString();
   const allowFallback = options.allowFallback !== undefined ? options.allowFallback : false;
 
-  // 1. Identify excluded ASINs (posted in last 7 days + already in queue for this date)
-  const recentPosted = repo.getRecentPostedAsins(7);
-  const scheduledToday = repo.getScheduledAsinsForDate(dateStr);
-  const excludedAsins = new Set([...recentPosted, ...scheduledToday]);
+  // 1. Identify excluded ASINs, canonical IDs, and normalized titles (posted in last 7 days + already in queue for this date)
+  const recentKeys = repo.getRecentPostedProductKeys(7);
+  const scheduledKeys = repo.getScheduledProductKeysForDate(dateStr);
+  const excludedAsins = new Set([...recentKeys.asins, ...scheduledKeys.asins]);
+  const excludedCanonicals = new Set([...recentKeys.canonicalIds, ...scheduledKeys.canonicalIds]);
+  const excludedTitleNorms = new Set([...recentKeys.titleNorms, ...scheduledKeys.titleNorms]);
 
   // 2. Fetch candidate pool joined with latest snapshots and deal scores
   const query = `
@@ -351,6 +385,8 @@ function selectCandidateDeals(options = {}) {
       d.price_index,
       d.computed_at,
       p.title,
+      p.title_norm,
+      p.canonical_id,
       p.brand,
       COALESCE(p.source, p.store, 'amazon') AS source,
       COALESCE(p.store, 'amazon') AS store,
@@ -392,20 +428,28 @@ function selectCandidateDeals(options = {}) {
     return d.advertised_discount_pct || 0;
   };
 
+  const isExcludedCandidate = (d) => {
+    if (!hasValidTitle(d.title)) return true;
+    if (excludedAsins.has(d.asin)) return true;
+    if (d.canonical_id && excludedCanonicals.has(d.canonical_id)) return true;
+    if (d.title_norm && excludedTitleNorms.has(d.title_norm)) return true;
+    return false;
+  };
+
   // 3. Filter for real deals with high or medium confidence AND discount >= minDiscountPct
   let eligible = allDeals.filter(d => {
-    if (excludedAsins.has(d.asin)) return false;
+    if (isExcludedCandidate(d)) return false;
     if (getDealDiscount(d) < minDiscountPct) return false;
     return d.is_real_deal === 1 && (d.confidence === 'high' || d.confidence === 'medium');
   });
 
-  // Transitional fallback while 7-day history is still being collected (only when 0 verified deals exist)
+  // Transitional fallback while 4-day history is still being collected (only when 0 verified deals exist)
   if (eligible.length === 0 && (allowFallback || allDeals.length > 0)) {
-    console.warn('[channel] Note: No 7-day verified real deals found in catalog.db (insufficient historical snapshots).');
+    console.warn('[channel] Note: No 4-day verified real deals found in catalog.db (insufficient historical snapshots).');
     if (allowFallback) {
       console.warn('[channel] Transitional mode: selecting active products with advertised discount >= ' + minDiscountPct + '% and strike-through price.');
       eligible = allDeals.filter(d => {
-        if (excludedAsins.has(d.asin)) return false;
+        if (isExcludedCandidate(d)) return false;
         const adv = Number(d.advertised_discount_pct || 0);
         const cur = Number(d.current_price || 0);
         const old = Number(d.old_price || 0);
@@ -461,18 +505,30 @@ function selectCandidateDeals(options = {}) {
     if (i < jumiaPool.length) interleaved.push(jumiaPool[i]);
   }
 
+  // Broad deal feeds (not real departments) are not limited by the per-category cap
+  const uncappedCategories = new Set(
+    Array.isArray(dealsFilter.uncapped_categories) ? dealsFilter.uncapped_categories : ['amazon-deals']
+  );
+
   const selected = [];
-  const categoryCounts = new Map();
+  const categoryCounts = repo.getCategoryPostCountsForDate(dateStr);
+  const selectedCanonicals = new Set();
+  const selectedTitleNorms = new Set();
 
   for (const item of interleaved) {
     if (selected.length >= limit) break;
 
+    if (item.canonical_id && selectedCanonicals.has(item.canonical_id)) continue;
+    if (item.title_norm && selectedTitleNorms.has(item.title_norm)) continue;
+
     const cat = item.category_name || item.category_id || 'عام';
     const count = categoryCounts.get(cat) || 0;
 
-    if (count < maxPerCategory) {
+    if (count < maxPerCategory || uncappedCategories.has(item.category_id)) {
       selected.push(item);
       categoryCounts.set(cat, count + 1);
+      if (item.canonical_id) selectedCanonicals.add(item.canonical_id);
+      if (item.title_norm) selectedTitleNorms.add(item.title_norm);
     }
   }
 
@@ -574,6 +630,7 @@ module.exports = {
   detectProductSource,
   buildInlineKeyboard,
   buildPostContent,
+  hasValidTitle,
   isPublishableDeal,
   selectCandidateDeals,
   generateDailySchedule

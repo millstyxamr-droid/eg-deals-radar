@@ -256,6 +256,20 @@ async function answerCallbackQuery(callbackQueryId, text, options = {}) {
 }
 
 /**
+ * Long-poll for bot updates. Single attempt: the bot loop handles retries.
+ */
+async function getUpdates(offset = 0, timeoutSec = 25, options = {}) {
+  const token = options.token || process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw new Error('TELEGRAM_BOT_TOKEN is required');
+
+  return callTelegramApi(token, 'getUpdates', {
+    offset,
+    timeout: timeoutSec,
+    allowed_updates: ['message', 'callback_query']
+  }, { retries: 1, ...options });
+}
+
+/**
  * Send a photo to a chat/channel with fallback to sendMessage
  */
 async function sendPhoto(chatId, photoUrl, caption, options = {}) {
@@ -372,6 +386,7 @@ module.exports = {
   callTelegramApi,
   sendMessage,
   answerCallbackQuery,
+  getUpdates,
   sendPhoto,
   sendPostToChannel,
   sleep,

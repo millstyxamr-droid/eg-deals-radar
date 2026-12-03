@@ -235,6 +235,33 @@ function migrateSchema() {
   // Update legacy/unmapped category 'domty' to canonical 'dairy-cheese'
   db.exec(`UPDATE products SET category_id = 'dairy-cheese' WHERE category_id = 'domty';`);
 
+  // Idempotent one-time re-normalization of all existing product brands
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  const hasBrandMigration = db.prepare(`SELECT 1 FROM schema_migrations WHERE id = ?`).get('re_normalize_brands_v2');
+  if (!hasBrandMigration) {
+    try {
+      const { extractBrand } = require('./normalize');
+      const allProducts = db.prepare(`SELECT asin, title FROM products`).all();
+      const updateBrandStmt = db.prepare(`UPDATE products SET brand = ? WHERE asin = ?`);
+      const insertMigrationStmt = db.prepare(`INSERT INTO schema_migrations (id, applied_at) VALUES (?, datetime('now'))`);
+      const reNormTx = db.transaction((rows) => {
+        for (const row of rows) {
+          const eb = extractBrand(row.title);
+          updateBrandStmt.run(eb, row.asin);
+        }
+        insertMigrationStmt.run('re_normalize_brands_v2');
+      });
+      reNormTx(allProducts);
+    } catch (e) {
+      console.warn('[db] Brand re-normalization failed, will retry on next start:', e.message);
+    }
+  }
+
   // Ensure products have normalized brand from title if missing
   const nullBrandProducts = db.prepare(`SELECT asin, title FROM products WHERE brand IS NULL`).all();
   if (nullBrandProducts.length > 0) {
@@ -249,6 +276,19 @@ function migrateSchema() {
       });
       brandTx(nullBrandProducts);
     } catch (e) {}
+  }
+
+  // One-time: drop per-litre prices that were computed from millimetres ("44 ملم").
+  // The product is left without a unit price unless its title has a real size (below).
+  if (!db.prepare(`SELECT 1 FROM schema_migrations WHERE id = ?`).get('clear_mm_unit_price_v1')) {
+    db.transaction(() => {
+      db.exec(`
+        UPDATE products
+        SET unit_price = NULL, unit_price_unit = NULL, weight_value = NULL, weight_unit = NULL, size_text = NULL
+        WHERE title LIKE '%ملم%' AND unit_price_unit = 'ج.م/لتر';
+        INSERT INTO schema_migrations (id, applied_at) VALUES ('clear_mm_unit_price_v1', datetime('now'));
+      `);
+    })();
   }
 
   // Ensure products have unit_price & weight if missing

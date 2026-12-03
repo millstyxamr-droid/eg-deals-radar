@@ -425,7 +425,7 @@ async function runJumiaScraper(options = {}) {
       });
 
       const items = await scrapeJumiaTarget(page, target, { maxPages });
-      const res = repo.saveDepartmentBatch({
+      const upserted = repo.saveDepartmentBatch({
         items,
         runId,
         categoryId: target.id,
@@ -434,8 +434,8 @@ async function runJumiaScraper(options = {}) {
         isSuccess: items.length > 0
       });
 
-      totalUpserted += res.upsertedCount || 0;
-      console.log(`[jumia] Saved ${items.length} products for ${target.id} (upserted: ${res.upsertedCount || 0}).`);
+      totalUpserted += upserted;
+      console.log(`[jumia] Saved ${items.length} products for ${target.id} (upserted: ${upserted}).`);
     }
 
     repo.updateRun(runId, {

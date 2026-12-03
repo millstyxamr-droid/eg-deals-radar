@@ -89,5 +89,8 @@ module.exports = {
   get cairoPublishingHours() {
     const s = loadJsonConfig();
     return (s && s.deals_filter && Array.isArray(s.deals_filter.cairo_publishing_hours)) ? s.deals_filter.cairo_publishing_hours : [9, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23];
+  },
+  get CAIRO_PUBLISHING_HOURS() {
+    return this.cairoPublishingHours;
   }
 };

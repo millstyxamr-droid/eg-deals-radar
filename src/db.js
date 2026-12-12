@@ -19,6 +19,25 @@ if (!fs.existsSync(dbDir)) {
 
 const db = new Database(dbPath);
 
+// Reuse one prepared statement per SQL text. The code calls db.prepare() inside loops
+// (once per product per run); every fresh statement held native memory that the
+// garbage collector never gave back, so RSS grew by 50-100 MB per analysis pass
+// until Render's 512 MB limit killed the container. Nothing here uses .iterate(),
+// .pluck(), .raw() or .expand(), so sharing a statement between callers is safe.
+const STATEMENT_CACHE_LIMIT = 500;
+const statementCache = new Map();
+const prepareUncached = db.prepare.bind(db);
+db.prepare = function prepareCached(sql) {
+  let stmt = statementCache.get(sql);
+  if (stmt) return stmt;
+  stmt = prepareUncached(sql);
+  if (statementCache.size >= STATEMENT_CACHE_LIMIT) {
+    statementCache.delete(statementCache.keys().next().value);
+  }
+  statementCache.set(sql, stmt);
+  return stmt;
+};
+
 // Database Pragmas
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');

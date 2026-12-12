@@ -14,6 +14,7 @@
  */
 
 const { chromium } = require('playwright');
+const { LOW_MEMORY_ARGS, blockHeavyResources } = require('./src/low_memory_browser');
 const fs = require('fs');
 const path = require('path');
 const repo = require('./src/repo');
@@ -796,37 +797,86 @@ async function scrapeFullStore(options = {}) {
     } catch (e) {}
   }
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: [
-      '--disable-blink-features=AutomationControlled',
-      '--no-sandbox',
-      '--disable-setuid-sandbox'
-    ]
-  });
+  // One browser for the whole crawl grows past 512 MB on small hosts (Render free plan),
+  // so the browser is relaunched every BROWSER_RECYCLE_EVERY categories.
+  const recycleEvery = Math.max(1, parseInt(options.recycleEvery || process.env.BROWSER_RECYCLE_EVERY || '10', 10) || 10);
 
-  const context = await browser.newContext({
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    locale: 'ar-EG',
-    viewport: { width: 1366, height: 768 },
-    extraHTTPHeaders: {
-      'accept-language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
-      'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8'
+  async function createBrowserSession() {
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--disable-blink-features=AutomationControlled', ...LOW_MEMORY_ARGS]
+    });
+
+    const context = await browser.newContext({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      locale: 'ar-EG',
+      viewport: { width: 1366, height: 768 },
+      serviceWorkers: 'block',
+      extraHTTPHeaders: {
+        'accept-language': 'ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7',
+        'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8'
+      }
+    });
+
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
+
+    // Inject robust price extraction module into all browser tabs
+    try {
+      const extractScriptPath = path.join(__dirname, 'src', 'extract_price.js');
+      if (fs.existsSync(extractScriptPath)) {
+        await context.addInitScript({ path: extractScriptPath });
+      }
+    } catch (e) {
+      console.warn('[-] Could not inject extract_price script:', e.message);
     }
-  });
 
-  await context.addInitScript(() => {
-    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-  });
+    await blockHeavyResources(context);
+    return { browser, context };
+  }
 
-  // Inject robust price extraction module into all browser tabs
-  try {
-    const extractScriptPath = path.join(__dirname, 'src', 'extract_price.js');
-    if (fs.existsSync(extractScriptPath)) {
-      await context.addInitScript({ path: extractScriptPath });
+  let session = await createBrowserSession();
+  let pagesOnSession = 0;
+  let activePages = 0;
+  let recycling = null;
+
+  async function acquirePage() {
+    if (recycling) await recycling;
+    const crashed = !session || !session.browser.isConnected();
+    if (crashed || (pagesOnSession >= recycleEvery && activePages === 0)) {
+      recycling = (async () => {
+        const old = session;
+        session = null;
+        if (old) await old.browser.close().catch(() => {});
+        console.log(`[♻️] ${crashed ? 'Browser disconnected, relaunching' : `Relaunching browser after ${pagesOnSession} categories to free memory`}...`);
+        session = await createBrowserSession();
+        pagesOnSession = 0;
+      })();
+      try {
+        await recycling;
+      } finally {
+        recycling = null;
+      }
     }
-  } catch (e) {
-    console.warn('[-] Could not inject extract_price script:', e.message);
+    pagesOnSession++;
+    activePages++;
+    try {
+      return await session.context.newPage();
+    } catch (err) {
+      activePages--;
+      throw err;
+    }
+  }
+
+  async function releasePage(page) {
+    if (!page) return;
+    try {
+      await page.close();
+    } catch (e) {
+    } finally {
+      activePages--;
+    }
   }
 
   let totalPagesOk = 0;
@@ -842,11 +892,12 @@ async function scrapeFullStore(options = {}) {
     const poolRes = await runWithConcurrency(targetCategories, concurrency, async (dept, idx) => {
       console.log(`\n[Tab Worker] Processing category [${idx + 1}/${targetCategories.length}]: ${dept.name}`);
       lastProcessedCategory = dept.id;
-      const page = await context.newPage();
+      let page = null;
       let items = [];
       let isSuccess = false;
 
       try {
+        page = await acquirePage();
         items = await scrapeDepartment(page, dept);
         isSuccess = items.length > 0;
         consecutiveBlocks = 0; // Reset on clean scrape
@@ -869,7 +920,7 @@ async function scrapeFullStore(options = {}) {
         }
       } finally {
         // ALWAYS close page tab in finally to avoid memory leaks
-        await page.close();
+        await releasePage(page);
       }
 
       // Save page/department batch in a single database transaction
@@ -895,6 +946,16 @@ async function scrapeFullStore(options = {}) {
         console.error(`[-] Failed to persist batch for ${dept.id}:`, err.message);
         totalPagesFailed++;
       }
+
+      // Checkpoint after every category so a crash resumes here instead of from category 1
+      try {
+        repo.updateRun(runId, {
+          pages_ok: totalPagesOk,
+          pages_failed: totalPagesFailed,
+          items_upserted: grandTotalItems,
+          last_page: dept.id
+        });
+      } catch (e) {}
     });
 
     if (poolRes && poolRes.circuitBroken) {
@@ -982,7 +1043,8 @@ async function scrapeFullStore(options = {}) {
     } catch (e) {}
     throw err;
   } finally {
-    await browser.close();
+    if (recycling) await recycling.catch(() => {});
+    if (session) await session.browser.close().catch(() => {});
   }
 }
 

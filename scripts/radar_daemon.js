@@ -304,26 +304,34 @@ async function runFastRadarCycle(state, options = {}) {
   console.log(`[radar] 🎯 Found ${candidates.length} fresh deal(s)! Publishing first immediately, spacing any extras with random jitter...`);
 
   let published = 0;
-  for (let i = 0; i < candidates.length; i++) {
-    if (state.stopping) break;
-
-    if (i > 0) {
-      const jitterMs = isDryRun ? 500 : randomBetweenMs(radar.post_jitter_min_minutes, radar.post_jitter_max_minutes);
-      console.log(`[radar] ⏳ Jitter wait ${(jitterMs / 60000).toFixed(1)} min before next post (${i + 1}/${candidates.length})...`);
-      await sleep(jitterMs);
+  try {
+    for (let i = 0; i < candidates.length; i++) {
       if (state.stopping) break;
-    }
 
-    const item = candidates[i];
-    try {
-      const res = await publishDealNow(item, { isDryRun });
-      published++;
-      state.postsToday++;
-      state.lastPostAt = new Date().toISOString();
-      console.log(`[radar] ✅ Published ${item.asin} at ${state.lastPostAt} (slot=${res.slot}, msg=${res.messageId || 'dry-run'})`);
-    } catch (err) {
-      console.error(`[radar] ❌ Failed to publish ${item.asin}: ${err.message}`);
+      if (i > 0) {
+        const jitterMs = isDryRun ? 500 : randomBetweenMs(radar.post_jitter_min_minutes, radar.post_jitter_max_minutes);
+        console.log(`[radar] ⏳ Jitter wait ${(jitterMs / 60000).toFixed(1)} min before next post (${i + 1}/${candidates.length})...`);
+        await sleep(jitterMs);
+        if (state.stopping) break;
+      }
+
+      const item = candidates[i];
+      try {
+        const res = await publishDealNow(item, { isDryRun });
+        published++;
+        state.postsToday++;
+        state.lastPostAt = new Date().toISOString();
+        console.log(`[radar] ✅ Published ${item.asin} at ${state.lastPostAt} (slot=${res.slot}, msg=${res.messageId || 'dry-run'})`);
+      } catch (err) {
+        console.error(`[radar] ❌ Failed to publish ${item.asin}: ${err.message}`);
+      }
     }
+  } finally {
+    // The screenshot-card browser would otherwise stay open (~100+ MB) during the next crawl.
+    try {
+      const { closeBrowser } = require('../src/screenshot_card');
+      await closeBrowser();
+    } catch (e) {}
   }
 
   return { published };

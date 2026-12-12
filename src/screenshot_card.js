@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { LOW_MEMORY_ARGS } = require('./low_memory_browser');
 
 let browserInstance = null;
 
@@ -17,7 +18,7 @@ async function getBrowser() {
   if (!browserInstance) {
     browserInstance = await chromium.launch({
       headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+      args: LOW_MEMORY_ARGS
     });
   }
   return browserInstance;

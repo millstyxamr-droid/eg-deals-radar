@@ -6,6 +6,7 @@
  */
 
 const { chromium } = require('playwright');
+const { LOW_MEMORY_ARGS, blockHeavyResources } = require('../src/low_memory_browser');
 const path = require('path');
 require('../src/config');
 const db = require('../src/db');
@@ -399,7 +400,7 @@ async function runJumiaScraper(options = {}) {
 
   const browser = await chromium.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox']
+    args: LOW_MEMORY_ARGS
   });
 
   let totalUpserted = 0;
@@ -410,6 +411,7 @@ async function runJumiaScraper(options = {}) {
       locale: 'en-EG',
       viewport: { width: 1366, height: 900 }
     });
+    await blockHeavyResources(context);
     const page = await context.newPage();
 
     for (const target of targets) {

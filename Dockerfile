@@ -19,6 +19,11 @@ ENV NODE_ENV=production
 ENV PORT=7860
 # Run the interactive Telegram bot alongside the radar
 ENV RUN_BOT=true
+# Keep Node's resident memory low so the radar plus one Chromium stay under Render's 512 MB:
+# fewer glibc malloc arenas, and a small young-generation heap (tested: about 50 MB less RSS
+# for the radar process after repeated analysis/export passes over ~1,850 products).
+ENV MALLOC_ARENA_MAX=2
+ENV NODE_OPTIONS=--max-semi-space-size=4
 
 EXPOSE 7860
 

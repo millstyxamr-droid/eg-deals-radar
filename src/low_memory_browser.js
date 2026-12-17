@@ -72,7 +72,26 @@ async function blockHeavyResources(context) {
   });
 }
 
+// Jumia category pages are the heaviest the crawler opens; on Render's 512 MB plan a browser
+// that has already loaded several of them pushes the whole service past the limit.
+function isHeavyCategory(dept) {
+  return /jumia\./i.test(String((dept && dept.url) || ''));
+}
+
+/**
+ * Decides whether to relaunch Chromium before opening the next category's tab.
+ * A fresh browser starts every heavy (Jumia) category, and every `recycleEvery` categories otherwise.
+ */
+function shouldRecycleBrowser({ crashed, pagesOnSession, recycleEvery, activePages, heavy }) {
+  if (crashed) return true;
+  if (activePages > 0 || pagesOnSession === 0) return false;
+  if (heavy) return true;
+  return pagesOnSession >= recycleEvery;
+}
+
 module.exports = {
+  isHeavyCategory,
+  shouldRecycleBrowser,
   LOW_MEMORY_ARGS,
   BLOCKED_RESOURCE_TYPES,
   BLOCKED_HOST_PATTERNS,

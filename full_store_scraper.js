@@ -14,7 +14,7 @@
  */
 
 const { chromium } = require('playwright');
-const { LOW_MEMORY_ARGS, blockHeavyResources } = require('./src/low_memory_browser');
+const { LOW_MEMORY_ARGS, blockHeavyResources, isHeavyCategory, shouldRecycleBrowser } = require('./src/low_memory_browser');
 const fs = require('fs');
 const path = require('path');
 const repo = require('./src/repo');
@@ -841,10 +841,10 @@ async function scrapeFullStore(options = {}) {
   let activePages = 0;
   let recycling = null;
 
-  async function acquirePage() {
+  async function acquirePage(dept) {
     if (recycling) await recycling;
     const crashed = !session || !session.browser.isConnected();
-    if (crashed || (pagesOnSession >= recycleEvery && activePages === 0)) {
+    if (shouldRecycleBrowser({ crashed, pagesOnSession, recycleEvery, activePages, heavy: isHeavyCategory(dept) })) {
       recycling = (async () => {
         const old = session;
         session = null;
@@ -897,7 +897,7 @@ async function scrapeFullStore(options = {}) {
       let isSuccess = false;
 
       try {
-        page = await acquirePage();
+        page = await acquirePage(dept);
         items = await scrapeDepartment(page, dept);
         isSuccess = items.length > 0;
         consecutiveBlocks = 0; // Reset on clean scrape
